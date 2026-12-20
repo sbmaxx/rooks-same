@@ -1,15 +1,15 @@
 /// <reference types="node" />
 
 declare function rooksSame(
-    reference: rooksSame.Input, current: rooksSame.Input,
+    reference: rooksSame.Reference, current: rooksSame.Input,
     options: rooksSame.LooksSameOptions & {createDiffImage: true}
 ): Promise<rooksSame.LooksSameResult<true>>;
 declare function rooksSame(
-    reference: rooksSame.Input, current: rooksSame.Input,
+    reference: rooksSame.Reference, current: rooksSame.Input,
     options?: rooksSame.LooksSameOptions & {createDiffImage?: false}
 ): Promise<rooksSame.LooksSameResult>;
 declare function rooksSame(
-    reference: rooksSame.Input, current: rooksSame.Input, options: rooksSame.LooksSameOptions
+    reference: rooksSame.Reference, current: rooksSame.Input, options: rooksSame.LooksSameOptions
 ): Promise<rooksSame.LooksSameResult<boolean>>;
 
 declare namespace rooksSame {
@@ -26,6 +26,12 @@ declare namespace rooksSame {
     }
 
     type Input = string | Buffer | BoundedImage;
+
+    const preparedReferenceBrand: unique symbol;
+    interface PreparedReference {
+        readonly [preparedReferenceBrand]: true;
+    }
+    type Reference = Input | PreparedReference;
 
     interface DiffImage {
         readonly width: number;
@@ -69,7 +75,7 @@ declare namespace rooksSame {
     );
 
     interface CreateDiffAsBufferOptions extends GetDiffAreaOptions {
-        reference: Input;
+        reference: Reference;
         current: Input;
         highlightColor?: string;
         extension?: 'png' | 'raw';
@@ -85,7 +91,8 @@ declare namespace rooksSame {
         B: number;
     }
 
-    function getDiffArea(reference: Input, current: Input, options?: GetDiffAreaOptions): Promise<CoordBounds | null>;
+    function prepareReference(reference: Input): Promise<PreparedReference>;
+    function getDiffArea(reference: Reference, current: Input, options?: GetDiffAreaOptions): Promise<CoordBounds | null>;
     function createDiff(options: CreateDiffOptions): Promise<void>;
     function createDiff(options: CreateDiffAsBufferOptions): Promise<Buffer>;
     function colors(first: Color, second: Color, options?: {tolerance?: number | undefined}): boolean;

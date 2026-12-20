@@ -2,6 +2,7 @@
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -296,6 +297,80 @@ test('independent concurrent comparisons on mixed colors', async () => {
         tolerance: (i % 4) + 0.3, shouldCluster: true, clustersSize: 2,
         createDiffImage: Boolean(i % 2), ignoreCaret: i % 3 === 0, antialiasingTolerance: i
     })));
+});
+
+test('prepared references snapshot buffers and reuse cropped pixels across callers', async () => {
+    const source = await fs.readFile(fixture('reference'));
+    const original = Buffer.from(source);
+    const current = await fs.readFile(fixture('actual'));
+    const crop = {left: 31, top: 560, right: 863, bottom: 648};
+    const preparing = rooksSame.prepareReference({source, boundingBox: crop});
+    source.fill(0);
+    const prepared = await preparing;
+    const bounded = {source: original, boundingBox: crop};
+    const results = await Promise.all([
+        {createDiffImage: true, antialiasingTolerance: 6, shouldCluster: true},
+        {...exact, stopOnFirstFail: true},
+        {createDiffImage: true, highlightColor: '#22aa55'},
+    ].map(async opts => {
+        const screenshot = {source: current, boundingBox: {...crop}};
+        const {diffImage: expected, ...baseline} = await rooksSame(bounded, screenshot, opts);
+        const {diffImage, ...result} = await rooksSame(prepared, screenshot, opts);
+        assert.deepEqual(result, baseline);
+        if (expected) assert((await diffImage.createBuffer()).equals(await expected.createBuffer()));
+        else assert.equal(diffImage, expected);
+        return result.equal;
+    }));
+    assert.deepEqual(results, [false, false, false]);
+    const screenshot = {source: current, boundingBox: crop};
+    assert.deepEqual(await rooksSame.getDiffArea(prepared, screenshot, exact),
+        await rooksSame.getDiffArea(bounded, screenshot, exact));
+    assert((await rooksSame.createDiff({reference: prepared, current: screenshot, ...exact}))
+        .equals(await rooksSame.createDiff({reference: bounded, current: screenshot, ...exact})));
+});
+
+test('a prepared file remains usable after deletion and preserves the byte-match response', async t => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rooks-reference-'));
+    t.after(() => fs.rm(dir, {recursive: true, force: true}));
+    const file = path.join(dir, 'reference.png');
+    const a = png(17, 7);
+    const b = png(17, 7, () => black);
+    await fs.writeFile(file, a);
+    const prepared = await rooksSame.prepareReference(file);
+    await fs.rm(file);
+    const opts = {createDiffImage: true, ...exact};
+    const match = await rooksSame(prepared, a, opts);
+    assert.deepEqual(match, await rooksSame(a, a, opts));
+    assert.equal(match.diffImage, null);
+    assert(!Object.hasOwn(match, 'differentPixels'));
+    assert.equal((await rooksSame(prepared, b, opts)).differentPixels, 119);
+    assert.equal(await rooksSame.getDiffArea(prepared, a, opts), null);
+    await assert.rejects(rooksSame(a, prepared), TypeError);
+    const corrupt = Buffer.from(a);
+    corrupt[42] ^= 255;
+    await assert.rejects(rooksSame.prepareReference(corrupt), /PNG/);
+    assert.equal((await rooksSame(await rooksSame.prepareReference(a), b, opts)).differentPixels, 119);
+});
+
+test('prepared handles are collectible after asynchronous comparisons finish', () => {
+    execFileSync(process.execPath, ['--expose-gc', '-e', `
+        const assert = require('node:assert/strict');
+        const {setImmediate: tick} = require('node:timers/promises');
+        const rooksSame = require(process.argv[1]);
+        (async () => {
+            let prepared = await rooksSame.prepareReference(process.argv[2]);
+            const weak = new WeakRef(prepared);
+            const pending = rooksSame(prepared, process.argv[3], {createDiffImage: true});
+            prepared = null;
+            assert.equal((await pending).equal, false);
+            for (let i = 0; i < 50; i++) {
+                await tick();
+                gc();
+                if (!weak.deref()) return;
+            }
+            assert.fail('prepared handle is still reachable');
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+    `, path.join(__dirname, '..'), fixture('reference'), fixture('actual')]);
 });
 
 test('invalid inputs reject without affecting later requests', async () => {

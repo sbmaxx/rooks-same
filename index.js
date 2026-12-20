@@ -4,6 +4,7 @@ const native = require('./lib/native');
 const {read, DiffImage} = require('./lib/png');
 const parseColor = require('parse-color');
 const defaultTolerance = 2.3;
+const preparedReferences = new WeakMap();
 
 function rgb(r, g, b) {
     if (![r, g, b].every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
@@ -56,7 +57,7 @@ function emptyBounds() {
 
 async function compare(reference, current, opts, drawReference = false) {
     const config = options(opts, drawReference);
-    const [a, b] = await Promise.all([read(reference), read(current)]);
+    const [a, b] = await Promise.all([preparedReferences.get(reference) ?? read(reference), read(current)]);
     const metaInfo = {refImg: {size: {width: a.width, height: a.height}}};
     const width = Math.max(a.width, b.width);
     const height = Math.max(a.height, b.height);
@@ -72,7 +73,7 @@ async function compare(reference, current, opts, drawReference = false) {
         return {equal: false, metaInfo, diffBounds, diffClusters: [diffBounds]};
     }
 
-    const result = await native.compare(a.data, b.data, {
+    const result = await native.compare(a.decoded ?? a.data, b.data, {
         ...config, referenceBox: a.box, currentBox: b.box
     });
     // With a diff image, coordinates are local to the new canvas. Otherwise
@@ -95,6 +96,14 @@ async function compare(reference, current, opts, drawReference = false) {
 function rooksSame(reference, current, opts) {
     return compare(reference, current, opts ?? {});
 }
+
+rooksSame.prepareReference = async input => {
+    const source = await read(input, true);
+    const decoded = await native.prepareReference(source.data, source.box);
+    const reference = Object.freeze({});
+    preparedReferences.set(reference, {...source, decoded});
+    return reference;
+};
 
 rooksSame.getDiffArea = async (reference, current, opts) => {
     const result = await compare(reference, current, {...opts, createDiffImage: false});
