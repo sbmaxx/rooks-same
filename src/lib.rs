@@ -6,9 +6,10 @@ mod simd;
 
 use bounds::Rect;
 use image::Image;
-use napi::bindgen_prelude::{AsyncTask, Buffer};
+use napi::bindgen_prelude::{AsyncTask, Buffer, Either};
 use napi::{Env, Result, Task};
 use napi_derive::napi;
+use std::sync::Arc;
 
 #[napi(object)]
 pub struct Options {
@@ -32,8 +33,46 @@ pub struct Comparison {
     pub pixels: Option<Buffer>,
 }
 
+#[napi]
+pub struct PreparedImage {
+    image: Arc<Image>,
+}
+
+pub struct PrepareTask {
+    input: Vec<u8>,
+    crop: Option<Rect>,
+}
+
+impl Task for PrepareTask {
+    type Output = Image;
+    type JsValue = PreparedImage;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        Image::decode(&self.input, self.crop)
+    }
+
+    fn resolve(&mut self, _: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(PreparedImage {
+            image: Arc::new(output),
+        })
+    }
+}
+
+#[napi]
+pub fn prepare_reference(input: Buffer, crop: Option<Rect>) -> AsyncTask<PrepareTask> {
+    AsyncTask::new(PrepareTask {
+        input: input.to_vec(),
+        crop,
+    })
+}
+
+enum Reference {
+    Png(Vec<u8>),
+    Prepared(Arc<Image>),
+}
+
 pub struct CompareTask {
-    reference: Vec<u8>,
+    reference: Reference,
     current: Vec<u8>,
     options: Options,
 }
@@ -43,9 +82,16 @@ impl Task for CompareTask {
     type JsValue = Comparison;
 
     fn compute(&mut self) -> Result<Self::Output> {
-        let a = Image::decode(&self.reference, self.options.reference_box)?;
+        let decoded;
+        let a = match &self.reference {
+            Reference::Png(bytes) => {
+                decoded = Image::decode(bytes, self.options.reference_box)?;
+                &decoded
+            }
+            Reference::Prepared(image) => image,
+        };
         let b = Image::decode(&self.current, self.options.current_box)?;
-        compare::run(&a, &b, &self.options)
+        compare::run(a, &b, &self.options)
     }
 
     fn resolve(&mut self, _: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -54,11 +100,18 @@ impl Task for CompareTask {
 }
 
 #[napi]
-pub fn compare(reference: Buffer, current: Buffer, options: Options) -> AsyncTask<CompareTask> {
+pub fn compare(
+    reference: Either<Buffer, &PreparedImage>,
+    current: Buffer,
+    options: Options,
+) -> AsyncTask<CompareTask> {
     // JS may reuse a Buffer immediately after this call. Snapshot the compressed
     // inputs before moving the work off the Node thread.
     AsyncTask::new(CompareTask {
-        reference: reference.to_vec(),
+        reference: match reference {
+            Either::A(input) => Reference::Png(input.to_vec()),
+            Either::B(prepared) => Reference::Prepared(Arc::clone(&prepared.image)),
+        },
         current: current.to_vec(),
         options,
     })

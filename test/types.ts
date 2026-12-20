@@ -16,6 +16,11 @@ async function checkScreenshot(png: Buffer, reference: string, opts: rooksSame.L
         ignoreCaret: undefined, ignoreAntialiasing: undefined, tolerance: undefined
     });
     const diff: Buffer = await rooksSame.createDiff({reference, current});
+    const prepared: rooksSame.PreparedReference = await rooksSame.prepareReference(reference);
+    const preparedDiff = await rooksSame(prepared, current, {createDiffImage: true});
+    if (!preparedDiff.equal) await preparedDiff.diffImage.createBuffer();
+    await rooksSame.getDiffArea(prepared, current);
+    await rooksSame.createDiff({reference: prepared, current});
     const basic = await rooksSame(reference, png, opts);
     return {area, diff, equal: basic.equal};
 }
