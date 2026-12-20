@@ -1,6 +1,6 @@
 'use strict';
 
-const native = require('./rooks-same.node');
+const native = require('./lib/native');
 const {read, DiffImage} = require('./lib/png');
 const parseColor = require('parse-color');
 

@@ -1,10 +1,18 @@
 # rooks-same
 
-Локальный пакет для сравнения PNG-скриншотов в Node.js. Поддерживает основной API [looks-same 10.0.1](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b). Декодирование PNG и сравнение выполняются в Rust через Node-API в пуле потоков libuv. JavaScript отвечает за работу с файлами и формирование PNG для отчёта.
+Пакет для сравнения PNG-скриншотов в Node.js. Поддерживает основной API [looks-same 10.0.1](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b). Декодирование PNG и сравнение выполняются в Rust через Node-API в пуле потоков libuv. JavaScript отвечает за работу с файлами и формирование PNG для отчёта.
 
-## Сборка
+## Установка из архива
 
-Нужны Node.js 18.18 или новее, npm, Rust от 1.88 с Cargo и системный линкер. Проверено на macOS arm64 с Node.js 22.22.3 и Rust 1.96.1. Пакет приватный, готовых бинарников в репозитории нет.
+Готовый архив поддерживает macOS и Linux с glibc на x64 и arm64. Для установки достаточно Node.js 18.18 или новее и npm. В проекте с WebdriverIO выполните:
+
+```sh
+npm install --ignore-scripts --save-dev /path/to/rooks-same-0.1.0.tgz
+```
+
+## Сборка из исходников
+
+Нужны Node.js 18.18 или новее, npm, Rust от 1.88 с Cargo и системный линкер. Готовые бинарники хранятся вне Git.
 
 ```sh
 npm ci
@@ -13,7 +21,16 @@ npm run test:types
 npm run benchmark
 ```
 
-При установке скрипт `install` собирает `rooks-same.node` в режиме release. После изменения Rust-кода или установки с `--ignore-scripts` выполните `npm run build`. Для подключения к другому проекту можно создать архив командой `npm pack` и установить его через `npm install --save-dev /path/to/rooks-same-0.1.0.tgz`. Сборка произойдёт на машине, где устанавливается пакет.
+В клоне репозитория `npm ci` собирает release-модуль в `prebuilds/<platform>-<arch>.node`. После изменения Rust-кода или установки с `--ignore-scripts` выполните `npm run build`. При кросс-сборке укажите цель, например `npm run build -- x86_64-unknown-linux-gnu`, и настройте соответствующий тулчейн и линкер.
+
+Поместите четыре сборки для текущего коммита в `prebuilds/`, затем выполните:
+
+```sh
+npm run package
+npm run test:package
+```
+
+Первая команда создаёт `dist/rooks-same-<version>.tgz`. Вторая устанавливает этот архив в пустой временный проект и проверяет сравнение двух скриншотов. Корневой манифест приватный.
 
 ## Пример для WebdriverIO
 
