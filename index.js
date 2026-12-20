@@ -62,7 +62,9 @@ async function compare(reference, current, opts, drawReference = false) {
     const width = Math.max(a.width, b.width);
     const height = Math.max(a.height, b.height);
 
-    if (!drawReference && !a.box && !b.box && a.data.equals(b.data)) {
+    if (!drawReference && !a.box && !b.box && Boolean(a.rgba) === Boolean(b.rgba) &&
+        a.width === b.width && a.height === b.height &&
+        (a.data ? a.data.equals(b.data) : native.preparedPixelsEqual(a.decoded, b.data))) {
         const diffBounds = emptyBounds();
         return {equal: true, metaInfo, diffBounds, diffClusters: [diffBounds], diffImage: null};
     }
@@ -74,7 +76,7 @@ async function compare(reference, current, opts, drawReference = false) {
     }
 
     const result = await native.compare(a.decoded ?? a.data, b.data, {
-        ...config, referenceBox: a.box, currentBox: b.box
+        ...config, referenceBox: a.box, currentBox: b.box, referenceRgba: a.rgba, currentRgba: b.rgba
     });
     // With a diff image, coordinates are local to the new canvas. Otherwise
     // they are relative to the original, uncropped reference image.
@@ -99,9 +101,10 @@ function rooksSame(reference, current, opts) {
 
 rooksSame.prepareReference = async input => {
     const source = await read(input, true);
-    const decoded = await native.prepareReference(source.data, source.box);
+    const decoded = await native.prepareReference(source.data, source.box, source.rgba);
     const reference = Object.freeze({});
-    preparedReferences.set(reference, {...source, decoded});
+    // A prepared RGBA8 image already owns the same bytes in Rust.
+    preparedReferences.set(reference, {...source, data: source.rgba ? undefined : source.data, decoded});
     return reference;
 };
 

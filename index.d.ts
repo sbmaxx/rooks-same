@@ -20,12 +20,18 @@ declare namespace rooksSame {
         bottom: number;
     }
 
+    interface Rgba8Image {
+        data: Buffer;
+        width: number;
+        height: number;
+    }
+
     interface BoundedImage {
-        source: string | Buffer;
+        source: string | Buffer | Rgba8Image;
         boundingBox: CoordBounds;
     }
 
-    type Input = string | Buffer | BoundedImage;
+    type Input = string | Buffer | Rgba8Image | BoundedImage;
 
     const preparedReferenceBrand: unique symbol;
     interface PreparedReference {
