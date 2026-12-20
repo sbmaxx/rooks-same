@@ -42,7 +42,20 @@ jobs:
           node --version
           npm --version
           test "$(node -p 'process.platform + "-" + process.arch')" = "$EXPECTED_PLATFORM"
-      - run: npm ci
+      - name: Build native module
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=rooks-same --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
+          npm ci
+      - name: Check that the module omits runner paths
+        run: |
+          node -e '
+            const {readFileSync} = require("node:fs");
+            const {HOME, GITHUB_WORKSPACE, CARGO_HOME, EXPECTED_PLATFORM} = process.env;
+            const addon = readFileSync("prebuilds/" + EXPECTED_PLATFORM + ".node");
+            for (const prefix of [HOME, GITHUB_WORKSPACE, CARGO_HOME].filter(Boolean)) {
+                if (addon.includes(prefix)) throw new Error("Native module contains runner paths");
+            }
+          '
       - run: npm test
       - run: npm run test:types
       - run: cargo fmt --check
