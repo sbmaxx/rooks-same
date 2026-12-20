@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-22.04, platform: linux-x64}
+          - {runner: ubuntu-22.04-arm, platform: linux-arm64}
+          - {runner: macos-15-intel, platform: darwin-x64}
+          - {runner: macos-15, platform: darwin-arm64}
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      EXPECTED_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 'lts/*'
+          cache: npm
+      - name: Check platform and toolchains
+        run: |
+          rustup update stable --no-self-update
+          rustup component add clippy rustfmt
+          rustc --version --verbose
+          cargo --version
+          node --version
+          npm --version
+          test "$(node -p 'process.platform + "-" + process.arch')" = "$EXPECTED_PLATFORM"
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:types
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: prebuild-${{ matrix.platform }}
+          path: prebuilds/${{ matrix.platform }}.node
+          if-no-files-found: error
+
+  package:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 'lts/*'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: prebuild-*
+          merge-multiple: true
+          path: prebuilds
+      - run: npm run package
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rooks-same-${{ github.sha }}
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  install:
+    needs: package
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - {runner: ubuntu-22.04, name: linux-x64}
+          - {runner: ubuntu-22.04-arm, name: linux-arm64}
+          - {runner: macos-15-intel, name: darwin-x64}
+          - {runner: macos-15, name: darwin-arm64}
+        node: ['18.18.0', 'lts/*']
+    env:
+      EXPECTED_PLATFORM: ${{ matrix.platform.name }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: rooks-same-${{ github.sha }}
+          path: dist
+      - name: Install archive without the Rust toolchain
+        run: |
+          export PATH="$(dirname "$(command -v node)"):/usr/bin:/bin"
+          if command -v cargo || command -v rustc; then
+            echo 'The archive test requires a Node.js-only PATH' >&2
+            exit 1
+          fi
+          test "$(node -p 'process.platform + "-" + process.arch')" = "$EXPECTED_PLATFORM"
+          npm run test:package
