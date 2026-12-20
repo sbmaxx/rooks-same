@@ -1,0 +1,211 @@
+'use strict';
+
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const {PNG} = require('pngjs');
+const looksSame = require('looks-same');
+const rooksSame = require('..');
+
+const fixture = file => path.join(__dirname, '..', 'benchmark', 'fixtures', file + '.png');
+const black = [0, 0, 0, 255];
+const white = [255, 255, 255, 255];
+const exact = {strict: true, ignoreCaret: false, ignoreAntialiasing: false};
+
+function png(width, height, pixel = () => white, options = {}) {
+    const data = Buffer.alloc(width * height * 4);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) data.set(pixel(x, y), (y * width + x) * 4);
+    }
+    return PNG.sync.write({width, height, data}, options);
+}
+
+async function parity(a, b, opts) {
+    const {diffImage: expected, ...baseline} = await looksSame(a, b, {...opts});
+    const {diffImage: actual, ...result} = await rooksSame(a, b, Object.freeze({...opts}));
+    assert.deepEqual(result, baseline);
+    if (!expected) {
+        assert.equal(actual, expected);
+    } else {
+        assert.equal(actual.width, expected.width);
+        assert.equal(actual.height, expected.height);
+        assert((await actual.createBuffer('png')).equals(await expected.createBuffer('png')));
+    }
+    return result;
+}
+
+test('WebdriverIO base64 screenshot and reference file match looks-same', async () => {
+    const screenshot = await fs.readFile(fixture('actual'), 'base64');
+    const actual = Buffer.from(screenshot, 'base64');
+    const result = await parity(fixture('reference'), actual, {
+        createDiffImage: true, ignoreCaret: false, antialiasingTolerance: 6
+    });
+    assert.equal(result.differentPixels, 56482);
+    assert.deepEqual(result.diffBounds, {left: 48, top: 568, right: 847, bottom: 639});
+});
+
+test('both byte-identical and differently encoded equal PNGs', async () => {
+    const a = png(20, 20);
+    const b = png(20, 20, undefined, {deflateLevel: 0});
+    assert(!a.equals(b));
+    await parity(a, Buffer.from(a), {createDiffImage: true});
+    await parity(a, b, {createDiffImage: true, shouldCluster: true});
+    assert.equal(await rooksSame.getDiffArea(a, b), null);
+});
+
+test('default tolerance, strict mode and alpha handling', async () => {
+    const a = png(2, 1, () => [255, 0, 0, 255]);
+    const b = png(2, 1, x => x ? [255, 0, 0, 0] : [254, 1, 1, 255]);
+    assert((await parity(a, b, {})).equal);
+    const result = await parity(a, b, {...exact, createDiffImage: true});
+    assert.equal(result.differentPixels, 1);
+    assert.equal((await rooksSame(a, b, {tolerance: 0})).equal, false);
+});
+
+test('one caret is ignored, respecting pixelRatio and image boundaries', async () => {
+    const a = png(12, 8);
+    for (const width of [1, 2, 3]) {
+        const caret = png(12, 8, (x, y) => x >= 2 && x < 2 + width && y >= 1 ? black : white);
+        assert((await parity(a, caret, {pixelRatio: width})).equal);
+        assert(!(await parity(a, caret, {ignoreCaret: false})).equal);
+    }
+    const two = png(12, 8, x => x === 1 || x === 9 ? black : white);
+    assert(!(await parity(a, two, {createDiffImage: true})).equal);
+});
+
+test('antialiasing depends on neighbors, even for cached color pairs', async () => {
+    const a = png(12, 8, x => x < 6 ? black : white);
+    const b = png(12, 8, (x, y) => {
+        if (x === 5 || (x === 1 && y === 4)) return [128, 128, 128, 255];
+        return x < 6 ? black : white;
+    });
+    for (const ignoreAntialiasing of [true, false]) {
+        const result = await parity(a, b, {ignoreCaret: false, ignoreAntialiasing, createDiffImage: true});
+        assert.equal(result.differentPixels, ignoreAntialiasing ? 1 : 9);
+    }
+});
+
+test('cropped coordinates, first failure and clusters', async () => {
+    const a = {source: png(16, 10), boundingBox: {left: 2, top: 3, right: 13, bottom: 8}};
+    const b = {
+        source: png(12, 6, (x, y) => (x === 1 || x === 10) && y === 2 ? black : white),
+        boundingBox: {left: 0, top: 0, right: 11, bottom: 5}
+    };
+    const opts = {...exact, shouldCluster: true, clustersSize: 2};
+    const result = await parity(a, b, opts);
+    assert.equal(result.diffClusters.length, 2);
+    assert.deepEqual(await rooksSame.getDiffArea(a, b, {...opts, stopOnFirstFail: true}),
+        {left: 3, top: 5, right: 3, bottom: 5});
+    await parity(a, b, {...opts, stopOnFirstFail: true, createDiffImage: true});
+    await parity(a, {source: b.source, boundingBox: {...b.boundingBox, right: 10}}, opts);
+});
+
+test('different sizes and custom highlight color', async () => {
+    const a = png(3, 5);
+    const b = png(5, 3);
+    await parity(a, b, {});
+    const result = await parity(a, b, {highlightColor: '#22aa55', createDiffImage: true});
+    assert.equal(result.differentPixels, 16);
+    assert.equal(result.totalPixels, 25);
+});
+
+test('createDiff draws the reference, comparison draws the current image', async () => {
+    const reference = png(3, 1);
+    const current = png(3, 1, x => x ? [254, 254, 254, 255] : black);
+    const opts = {reference, current, highlightColor: 'red'};
+    const pngDiff = await rooksSame.createDiff(opts);
+    assert.deepEqual(pngDiff, await looksSame.createDiff({...opts}));
+    const raw = await rooksSame.createDiff({...opts, extension: 'raw'});
+    assert.deepEqual(raw, PNG.sync.read(pngDiff).data);
+    assert.equal(raw[4], 255);
+    const {diffImage} = await rooksSame(reference, current, {createDiffImage: true});
+    assert.equal((await diffImage.createBuffer('raw'))[4], 254);
+    assert.deepEqual(PNG.sync.read(await rooksSame.createDiff({reference, current: reference})).data,
+        PNG.sync.read(reference).data);
+});
+
+test('save and createDiff with a path write readable PNGs', async t => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rooks-same-'));
+    t.after(() => fs.rm(dir, {recursive: true, force: true}));
+    const file = path.join(dir, 'diff.png');
+    const a = png(3, 2);
+    const b = png(3, 2, () => black);
+    const {diffImage} = await rooksSame(a, b, {...exact, createDiffImage: true});
+    await diffImage.save(file);
+    assert.deepEqual(await fs.readFile(file), await diffImage.createBuffer());
+    await rooksSame.createDiff({reference: a, current: a, diff: file});
+    assert((await rooksSame(a, file, exact)).equal);
+});
+
+test('color decisions agree at different thresholds', () => {
+    let seed = 193;
+    const byte = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24;
+    const near = v => Math.min(255, Math.max(0, v + (byte() % 25) - 12));
+    for (let i = 0; i < 2048; i++) {
+        const a = {R: byte(), G: byte(), B: byte()};
+        const b = {R: near(a.R), G: near(a.G), B: near(a.B)};
+        const tolerance = [0, 1, 2.3, 4, 10][i % 5];
+        assert.equal(rooksSame.colors(a, b, {tolerance}), looksSame.colors(a, b, {tolerance}));
+    }
+});
+
+test('independent concurrent comparisons on mixed colors', async () => {
+    const a = png(31, 29, (x, y) => [x * 7, y * 8, x ^ y, 255]);
+    const b = png(31, 29, (x, y) => [x * 7 + y % 8, y * 8 + x % 5, x ^ y, 255]);
+    await Promise.all(Array.from({length: 12}, (_, i) => parity(a, b, {
+        tolerance: (i % 4) + 0.3, shouldCluster: true, clustersSize: 2,
+        createDiffImage: Boolean(i % 2), ignoreCaret: i % 3 === 0, antialiasingTolerance: i
+    })));
+});
+
+test('invalid inputs reject without affecting later requests', async () => {
+    const a = png(2, 2);
+    await assert.rejects(rooksSame(a, a, {strict: true, tolerance: 1}), TypeError);
+    await assert.rejects(rooksSame(a, Buffer.from('not a png')), /PNG/);
+    const corrupt = Buffer.from(a);
+    corrupt[42] ^= 255;
+    await assert.rejects(rooksSame(a, corrupt), /PNG/);
+    await assert.rejects(rooksSame(a, {source: a, boundingBox: {left: 0, top: 0, right: 3, bottom: 0}}), TypeError);
+    await assert.rejects(rooksSame(a, a, {tolerance: NaN}), TypeError);
+    assert((await rooksSame(a, a)).equal);
+});
+
+test('matches edge detection for unequal sizes and cropped carets', async () => {
+    let seed = 1987;
+    const int = n => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return (seed >>> 8) % n;
+    };
+    const grayscale = () => {
+        const value = int(4) * 85;
+        return [value, value, value, 255];
+    };
+    for (const shape of ['same', 'different', 'crop']) {
+        for (let i = 0; i < 120; i++) {
+            const w = int(8) + 3;
+            const h = int(10) + 4;
+            const input = (source, left) => shape !== 'crop' ? source : {
+                source, boundingBox: {left, top: 1, right: w - 2 + left, bottom: h - 2}
+            };
+            const a = input(png(w, h, grayscale), 0);
+            const b = input(png(shape === 'different' ? w + 1 : w, h, grayscale), 1);
+            await parity(a, b, {
+                createDiffImage: shape === 'different' || i % 2 === 0,
+                ignoreCaret: i % 3 === 0, ignoreAntialiasing: i % 5 !== 0,
+                shouldCluster: i % 2 !== 0, clustersSize: 2, pixelRatio: 1 + i % 2
+            });
+        }
+    }
+});
+
+test('grayscale, RGB and grayscale with alpha expand to the same RGB', async () => {
+    const pixel = (x, y) => [x + y, x + y, x + y, 255];
+    const reference = png(12, 12, pixel);
+    for (const colorType of [0, 2, 4]) {
+        const current = png(12, 12, pixel, {colorType});
+        assert.equal(current[25], colorType);
+        assert.equal((await parity(reference, current, exact)).equal, true);
+    }
+});

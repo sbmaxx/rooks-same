@@ -1,0 +1,103 @@
+'use strict';
+
+const native = require('./rooks-same.node');
+const {read, DiffImage} = require('./lib/png');
+const parseColor = require('parse-color');
+
+function rgb(r, g, b) {
+    if (![r, g, b].every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
+        throw new TypeError('Expected 8-bit RGB components');
+    }
+    return r | (g << 8) | (b << 16);
+}
+
+function tolerance(value = 2.3) {
+    if (!Number.isFinite(value) || value < 0) throw new TypeError('Expected a non-negative tolerance');
+    return value;
+}
+
+function options(opts, drawReference) {
+    if (opts.strict && Object.hasOwn(opts, 'tolerance')) {
+        throw new TypeError('Unable to use "strict" and "tolerance" options together');
+    }
+    const createDiffImage = drawReference || Boolean(opts.createDiffImage);
+    const highlight = createDiffImage && opts.highlightColor
+        ? rgb(...(parseColor(opts.highlightColor).rgb ?? []))
+        : 0xff00ff;
+    const caretWidth = Math.floor(opts.pixelRatio || 1);
+    const clusterRadius = opts.clustersSize || 10;
+    if (![caretWidth, clusterRadius].every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)) {
+        throw new TypeError('Invalid pixelRatio or clustersSize');
+    }
+    return {
+        createDiffImage, drawReference, highlight,
+        tolerance: opts.strict ? 0 : tolerance(opts.tolerance),
+        antialiasingTolerance: opts.ignoreAntialiasing === false
+            ? undefined : tolerance(opts.antialiasingTolerance ?? 0),
+        caretWidth: opts.ignoreCaret === false ? undefined : caretWidth,
+        clusterRadius: opts.shouldCluster ? clusterRadius : undefined,
+        stopOnFirstFail: Boolean(opts.stopOnFirstFail)
+    };
+}
+
+function emptyBounds() {
+    return {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+}
+
+async function compare(reference, current, opts, drawReference = false) {
+    const config = options(opts, drawReference);
+    const [a, b] = await Promise.all([read(reference), read(current)]);
+    const metaInfo = {refImg: {size: {width: a.width, height: a.height}}};
+    const width = Math.max(a.width, b.width);
+    const height = Math.max(a.height, b.height);
+
+    if (!drawReference && !a.box && !b.box && a.data.equals(b.data)) {
+        const diffBounds = emptyBounds();
+        return {equal: true, metaInfo, diffBounds, diffClusters: [diffBounds], diffImage: null};
+    }
+
+    const {left = 0, top = 0} = a.box ?? {};
+    if (!config.createDiffImage && (a.width !== b.width || a.height !== b.height)) {
+        const diffBounds = {left, top, right: left + width - 1, bottom: top + height - 1};
+        return {equal: false, metaInfo, diffBounds, diffClusters: [diffBounds]};
+    }
+
+    const result = await native.compare(a.data, b.data, {
+        ...config, referenceBox: a.box, currentBox: b.box
+    });
+    // With a diff image, coordinates are local to the new canvas. Otherwise
+    // they are relative to the original, uncropped reference image.
+    const translate = area => config.createDiffImage || !a.box ? area : {
+        left: area.left + left, top: area.top + top,
+        right: area.right + left, bottom: area.bottom + top
+    };
+    const diffBounds = result.bounds ? translate(result.bounds) : emptyBounds();
+    const diffClusters = opts.shouldCluster ? result.clusters.map(translate) : [diffBounds];
+    const response = {equal: result.differentPixels === 0, metaInfo, diffBounds, diffClusters};
+    if (config.createDiffImage) {
+        response.differentPixels = result.differentPixels;
+        response.totalPixels = width * height;
+        response.diffImage = result.pixels ? new DiffImage(width, height, result.pixels) : null;
+    }
+    return response;
+}
+
+function rooksSame(reference, current, opts) {
+    return compare(reference, current, opts ?? {});
+}
+
+rooksSame.getDiffArea = async (reference, current, opts) => {
+    const result = await compare(reference, current, {...opts, createDiffImage: false});
+    return result.equal ? null : result.diffBounds;
+};
+
+rooksSame.createDiff = async opts => {
+    const {diffImage} = await compare(opts.reference, opts.current, opts, true);
+    return opts.diff === undefined ? diffImage.createBuffer(opts.extension) : diffImage.save(opts.diff);
+};
+
+rooksSame.colors = (a, b, opts) => native.colors(
+    rgb(a.R, a.G, a.B), rgb(b.R, b.G, b.B), tolerance(opts?.tolerance)
+);
+
+module.exports = rooksSame;

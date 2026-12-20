@@ -1,0 +1,65 @@
+# rooks-same
+
+Локальный пакет для сравнения PNG-скриншотов в Node.js. Поддерживает основной API [looks-same 10.0.1](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b). Декодирование PNG и сравнение выполняются в Rust через Node-API в пуле потоков libuv. JavaScript отвечает за работу с файлами и формирование PNG для отчёта.
+
+## Сборка
+
+Нужны Node.js 18.18 или новее, npm, Rust от 1.88 с Cargo и системный линкер. Проверено на macOS arm64 с Node.js 22.22.3 и Rust 1.96.1. Пакет приватный, готовых бинарников в репозитории нет.
+
+```sh
+npm ci
+npm test
+npm run test:types
+npm run benchmark
+```
+
+При установке скрипт `install` собирает `rooks-same.node` в режиме release. После изменения Rust-кода или установки с `--ignore-scripts` выполните `npm run build`. Для подключения к другому проекту можно создать архив командой `npm pack` и установить его через `npm install --save-dev /path/to/rooks-same-0.1.0.tgz`. Сборка произойдёт на машине, где устанавливается пакет.
+
+## Пример для WebdriverIO
+
+```js
+const rooksSame = require('rooks-same');
+
+it('проверяет кнопку оформления заказа', async () => {
+    const current = Buffer.from(await browser.takeScreenshot(), 'base64');
+    const result = await rooksSame('reference.png', current, {
+        createDiffImage: true,
+        ignoreCaret: false,
+        antialiasingTolerance: 6
+    });
+
+    if (!result.equal) {
+        await result.diffImage.save('diff.png');
+        throw new Error(`Отличаются ${result.differentPixels} пикселей`);
+    }
+});
+```
+
+Входы можно передавать как путь, PNG в `Buffer` или `{source, boundingBox: {left, top, right, bottom}}`. Границы включительные. Для запуска из корня этого проекта вместо имени пакета используйте `require('./')`.
+
+## API и ограничения
+
+- `await rooksSame(reference, current, options)` возвращает `equal`, `metaInfo`, `diffBounds` и `diffClusters`. Побайтово одинаковые PNG без обрезки обрабатываются без распаковки. Как и в оригинале, при таком раннем выходе отсутствуют счётчики пикселей.
+- `createDiffImage: true` добавляет к результату сравнения пикселей `differentPixels`, `totalPixels` и `diffImage`. При совпадении `diffImage` равен `null`. При различиях можно вызвать `save(path)`, `createBuffer('png')` или `createBuffer('raw')`. PNG кодируется только при запросе. Формат `raw` возвращает RGBA8 без заголовка.
+- `await rooksSame.getDiffArea(reference, current, options)` возвращает границы различий либо `null`. Для обрезанных изображений координаты отсчитываются от начала эталона. При создании картинки различий координаты локальны для этой картинки.
+- `await rooksSame.createDiff({reference, current, highlightColor: '#ff00ff'})` возвращает PNG. С параметром `diff` записывает его по заданному пути. В этом методе фон берётся из эталона, а в режиме `createDiffImage` из текущего снимка.
+- `rooksSame.colors(a, b, {tolerance: 2.3})` синхронно сравнивает два цвета вида `{R, G, B}`. Используются 8-битные каналы RGB. Альфа-канал при сравнении игнорируется.
+- По умолчанию порог CIEDE2000 равен 2,3, игнорируются каретка и сглаживание. Для точного сравнения RGB передайте `{strict: true, ignoreCaret: false, ignoreAntialiasing: false}`. Параметры `strict: true` и `tolerance` несовместимы.
+- Поддерживаются `pixelRatio`, `antialiasingTolerance`, `shouldCluster`, `clustersSize` и `stopOnFirstFail`. Ранний выход по первому отличию работает без генерации изображения. Полные типы приведены в [index.d.ts](./index.d.ts).
+- Поддерживаются статические PNG. Размер отдельного исходника и итогового полотна ограничен 67 108 864 пикселями для контроля памяти. При параллельных сравнениях учитывайте память двух декодированных изображений и результата, по 4 байта на пиксель.
+
+## Замеры
+
+`npm run benchmark` прогоняет семь сценариев с фиксированным начальным значением генератора. Можно передать свои файлы парами в порядке «эталон, текущий снимок».
+
+```sh
+npm run benchmark -- benchmark/fixtures/reference.png benchmark/fixtures/actual.png
+```
+
+Для каждой библиотеки выполняются 4 прогрева и 16 измерений на одних и тех же входах. Время включает получение результата из двух PNG-буферов и кодирование PNG-разницы при несовпадении. Захват через WebDriver, чтение файлов и подготовка пар выполняются за пределами замера. Таблица показывает медианы, суммарное ускорение вычисляется по суммам всех измерений. После замеров проверяется совпадение метаданных и байтов PNG. Синтетические Web Avg моделируют распределение отличий и содержат много повторяющихся цветов.
+
+Локальные тесты используют установленный `looks-same` как эталон поведения. Эта зависимость требуется только для разработки. Для проверки исходников Rust выполняйте `cargo fmt --check` и `cargo clippy --locked --all-targets -- -D warnings`.
+
+## Происхождение
+
+Генераторы и файлы в `benchmark/fixtures` взяты из [gemini-testing/looks-same](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b/benchmark). Правила сравнения цветов, сглаживания, каретки и кластеров адаптированы из того же проекта. См. [лицензию MIT](./LICENSE).

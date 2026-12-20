@@ -1,0 +1,49 @@
+{
+  "name": "rooks-same",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Native PNG comparison for visual regression tests",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib",
+    "scripts/build.js",
+    "src",
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "install": "node scripts/build.js",
+    "build": "node scripts/build.js",
+    "test": "node --test test/*.test.js",
+    "benchmark": "node benchmark/index.js",
+    "test:types": "tsc --noEmit --strict --module node16 --target es2022 test/types.ts"
+  },
+  "dependencies": {
+    "buffer-crc32": "1.0.0",
+    "parse-color": "1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "color-convert": "2.0.1",
+    "color-diff": "1.4.0",
+    "lodash": "^4.17.21",
+    "looks-same": "10.0.1",
+    "pngjs": "7.0.0",
+    "sharp": "0.33.5",
+    "tinybench": "3.1.1",
+    "typescript": "^5.8.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sbmaxx/rooks-same.git"
+  }
+}
