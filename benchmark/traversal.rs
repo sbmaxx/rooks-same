@@ -18,6 +18,8 @@ fn benchmark_traversal() {
             let opts = Options {
                 reference_box: None,
                 current_box: None,
+                reference_rgba: None,
+                current_rgba: None,
                 tolerance: 0.0,
                 antialiasing_tolerance: None,
                 caret_width: None,

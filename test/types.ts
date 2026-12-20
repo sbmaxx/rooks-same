@@ -28,6 +28,12 @@ async function checkScreenshot(png: Buffer, reference: string, opts: rooksSame.L
     }
     const noDiff: rooksSame.LooksSameResult[] = await rooksSame.compareBatch(reference, inputs);
     const either: rooksSame.LooksSameResult<boolean>[] = await rooksSame.compareBatch(prepared, inputs, opts);
+    const rgba: rooksSame.Rgba8Image = {data: Buffer.alloc(64), width: 4, height: 4};
+    const rawReference = await rooksSame.prepareReference(rgba);
+    const croppedRgba: rooksSame.BoundedImage = {...current, source: rgba};
+    await rooksSame(rgba, png);
+    await rooksSame.compareBatch(rawReference, [croppedRgba, rgba, png], {createDiffImage: true});
+    await rooksSame.createDiff({reference: rgba, current: croppedRgba});
     console.log(noDiff.length, either.length);
     const basic = await rooksSame(reference, png, opts);
     return {area, diff, equal: basic.equal};

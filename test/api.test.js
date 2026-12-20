@@ -449,6 +449,88 @@ test('batch failure reports the index, stops the queue and allows another series
     await assert.rejects(rooksSame.compareBatch(a, b), /array/);
 });
 
+test('RGBA8 and PNG inputs produce the same results across comparison APIs', async () => {
+    const [reference, current] = await Promise.all(['reference', 'actual'].map(name => fs.readFile(fixture(name))));
+    const decoded = [reference, current].map(png => {
+        const {data, width, height} = PNG.sync.read(png);
+        return {data, width, height};
+    });
+    const [rawReference, rawCurrent] = decoded;
+    const options = {createDiffImage: true, ignoreCaret: false, antialiasingTolerance: 6, shouldCluster: true};
+    const encoded = async ({diffImage, ...meta}) => ({...meta, png: await diffImage.createBuffer()});
+    const expected = await encoded(await rooksSame(reference, current, options));
+    assert.equal(expected.differentPixels, 56482);
+    for (const [a, b] of [[rawReference, current], [reference, rawCurrent], decoded]) {
+        assert.deepEqual(await encoded(await rooksSame(a, b, options)), expected);
+        assert.deepEqual(await rooksSame.getDiffArea(a, b, options), expected.diffBounds);
+        assert((await rooksSame.createDiff({reference: a, current: b, ...options}))
+            .equals(await rooksSame.createDiff({reference, current, ...options})));
+    }
+
+    const box = {left: 31, top: 560, right: 863, bottom: 648};
+    const crop = source => ({source, boundingBox: {...box}});
+    const cropped = await encoded(await rooksSame(crop(reference), crop(current), options));
+    const prepared = await rooksSame.prepareReference(crop(rawReference));
+    const results = await rooksSame.compareBatch(prepared, [crop(rawCurrent), crop(current)], options);
+    for (const result of results) assert.deepEqual(await encoded(result), cropped);
+    assert.deepEqual(await rooksSame.getDiffArea(prepared, crop(rawCurrent), options),
+        await rooksSame.getDiffArea(crop(reference), crop(current), options));
+});
+
+test('RGBA8 byte matches account for format, dimensions, crops and alpha', async () => {
+    const data = Buffer.from([255, 0, 0, 255, 255, 0, 0, 64]);
+    const a = {data, width: 1, height: 2};
+    const opts = {...exact, createDiffImage: true};
+    const preparation = rooksSame.prepareReference(a);
+    const same = {...a, data: Buffer.from(a.data)};
+    data.fill(0);
+    const prepared = await preparation;
+    const identical = await rooksSame(prepared, same, opts);
+    assert.equal(identical.equal, true);
+    assert(!Object.hasOwn(identical, 'differentPixels'));
+    assert.equal((await rooksSame(prepared, a, opts)).differentPixels, 2);
+
+    const reshaped = {...same, width: 2, height: 1};
+    assert.equal((await rooksSame(same, reshaped, opts)).equal, false);
+    assert.equal((await rooksSame(prepared, reshaped, opts)).equal, false);
+    assert.deepEqual(await rooksSame.getDiffArea(prepared, reshaped, opts),
+        {left: 0, top: 0, right: 1, bottom: 1});
+
+    const alphaOnly = {...same, data: Buffer.from([255, 0, 0, 0, 255, 0, 0, 255])};
+    const equivalent = png(1, 2, () => [255, 0, 0, 255]);
+    for (const input of [alphaOnly, equivalent]) {
+        const compared = await rooksSame(prepared, input, opts);
+        assert.equal(compared.equal, true);
+        assert.equal(compared.differentPixels, 0);
+        assert.equal(compared.totalPixels, 2);
+    }
+    const crop = boundingBox => ({source: same, boundingBox});
+    const cropped = await rooksSame(crop({left: 0, top: 0, right: 0, bottom: 0}),
+        crop({left: 0, top: 1, right: 0, bottom: 1}), opts);
+    assert.equal(cropped.differentPixels, 0);
+    assert.equal(cropped.totalPixels, 1);
+});
+
+test('invalid RGBA8 dimensions and buffers reject before comparison', async () => {
+    const data = Buffer.alloc(4);
+    const good = {data, width: 1, height: 1};
+    for (const bad of [
+        {...good, data: new Uint8Array(4)}, {...good, data: Buffer.alloc(5)},
+        {...good, width: 0}, {...good, width: -1}, {...good, width: 1.5},
+        {...good, height: Infinity}, {...good, width: 67108865},
+        {...good, width: Number.MAX_SAFE_INTEGER, height: Number.MAX_SAFE_INTEGER}
+    ]) await assert.rejects(rooksSame(good, bad), /RGBA8/);
+    await assert.rejects(rooksSame.prepareReference({...good, height: 2}), /RGBA8 data length/);
+    await assert.rejects(rooksSame.compareBatch(good, [good, {...good, width: 2}]), /index 1/);
+    await assert.rejects(rooksSame(good, {
+        source: good, boundingBox: {left: 0, top: 0, right: 1, bottom: 0}
+    }), /boundingBox/);
+    const native = require('../lib/native');
+    await assert.rejects(native.prepareReference(data, undefined, {width: 1.5, height: 1}), /RGBA8 dimensions/);
+    await assert.rejects(native.prepareReference(data, undefined, {width: 1, height: 2}), /RGBA8 data length/);
+    assert((await rooksSame(good, good)).equal);
+});
+
 test('invalid inputs reject without affecting later requests', async () => {
     const a = png(2, 2);
     await assert.rejects(rooksSame(a, a, {strict: true, tolerance: 1}), TypeError);

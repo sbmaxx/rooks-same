@@ -5,7 +5,7 @@ mod image;
 mod simd;
 
 use bounds::Rect;
-use image::Image;
+use image::{Dimensions, Image};
 use napi::bindgen_prelude::{AsyncTask, Buffer, Either};
 use napi::{Env, Result, Task};
 use napi_derive::napi;
@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub struct Options {
     pub reference_box: Option<Rect>,
     pub current_box: Option<Rect>,
+    pub reference_rgba: Option<Dimensions>,
+    pub current_rgba: Option<Dimensions>,
     pub tolerance: f64,
     pub antialiasing_tolerance: Option<f64>,
     pub caret_width: Option<u32>,
@@ -41,6 +43,7 @@ pub struct PreparedImage {
 pub struct PrepareTask {
     input: Vec<u8>,
     crop: Option<Rect>,
+    rgba: Option<Dimensions>,
 }
 
 impl Task for PrepareTask {
@@ -48,7 +51,7 @@ impl Task for PrepareTask {
     type JsValue = PreparedImage;
 
     fn compute(&mut self) -> Result<Self::Output> {
-        Image::decode(&self.input, self.crop)
+        Image::from_input(std::mem::take(&mut self.input), self.rgba, self.crop)
     }
 
     fn resolve(&mut self, _: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -59,15 +62,20 @@ impl Task for PrepareTask {
 }
 
 #[napi]
-pub fn prepare_reference(input: Buffer, crop: Option<Rect>) -> AsyncTask<PrepareTask> {
+pub fn prepare_reference(
+    input: Buffer,
+    crop: Option<Rect>,
+    rgba: Option<Dimensions>,
+) -> AsyncTask<PrepareTask> {
     AsyncTask::new(PrepareTask {
         input: input.to_vec(),
         crop,
+        rgba,
     })
 }
 
 enum Reference {
-    Png(Vec<u8>),
+    Buffer(Vec<u8>),
     Prepared(Arc<Image>),
 }
 
@@ -83,14 +91,22 @@ impl Task for CompareTask {
 
     fn compute(&mut self) -> Result<Self::Output> {
         let decoded;
-        let a = match &self.reference {
-            Reference::Png(bytes) => {
-                decoded = Image::decode(bytes, self.options.reference_box)?;
+        let a: &Image = match &mut self.reference {
+            Reference::Buffer(bytes) => {
+                decoded = Image::from_input(
+                    std::mem::take(bytes),
+                    self.options.reference_rgba,
+                    self.options.reference_box,
+                )?;
                 &decoded
             }
             Reference::Prepared(image) => image,
         };
-        let b = Image::decode(&self.current, self.options.current_box)?;
+        let b = Image::from_input(
+            std::mem::take(&mut self.current),
+            self.options.current_rgba,
+            self.options.current_box,
+        )?;
         compare::run(a, &b, &self.options)
     }
 
@@ -109,12 +125,17 @@ pub fn compare(
     // inputs before moving the work off the Node thread.
     AsyncTask::new(CompareTask {
         reference: match reference {
-            Either::A(input) => Reference::Png(input.to_vec()),
+            Either::A(input) => Reference::Buffer(input.to_vec()),
             Either::B(prepared) => Reference::Prepared(Arc::clone(&prepared.image)),
         },
         current: current.to_vec(),
         options,
     })
+}
+
+#[napi]
+pub fn prepared_pixels_equal(prepared: &PreparedImage, input: Buffer) -> bool {
+    prepared.image.has_pixels(&input)
 }
 
 #[napi(object)]
