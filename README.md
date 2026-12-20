@@ -4,9 +4,15 @@
 
 Пакет для сравнения PNG-скриншотов в Node.js. Поддерживает основной API [looks-same 10.0.1](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b). Декодирование PNG и сравнение выполняются в Rust через Node-API в пуле потоков libuv. JavaScript отвечает за работу с файлами и формирование PNG для отчёта.
 
-## Установка из архива
+## Установка
 
-Готовый архив поддерживает macOS и Linux с glibc 2.34 или новее на x64 и arm64. Для установки достаточно Node.js 18.18 или новее и npm. Скачайте `.tgz` из артефакта `rooks-same-<SHA>` успешного запуска [CI](https://github.com/sbmaxx/rooks-same/actions/workflows/ci.yml). В проекте с WebdriverIO выполните:
+Пакет поддерживает macOS и Linux с glibc 2.34 или новее на x64 и arm64. Для установки достаточно Node.js 18.18 или новее и npm. Устанавливайте опубликованный релиз по точной версии:
+
+```sh
+npm install --ignore-scripts --save-dev --save-exact rooks-same@0.1.0 --registry=https://registry.npmjs.org
+```
+
+Для установки сборки из GitHub скачайте `.tgz` из артефакта `rooks-same-<SHA>` успешного запуска [CI](https://github.com/sbmaxx/rooks-same/actions/workflows/ci.yml):
 
 ```sh
 npm install --ignore-scripts --save-dev /path/to/rooks-same-0.1.0.tgz
