@@ -1,5 +1,7 @@
 # rooks-same
 
+![Грач с розовым пикселем в клюве](./assets/logo.svg)
+
 Пакет для сравнения PNG-скриншотов в Node.js. Поддерживает основной API [looks-same 10.0.1](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b). Декодирование PNG и сравнение выполняются в Rust через Node-API в пуле потоков libuv. JavaScript отвечает за работу с файлами и формирование PNG для отчёта.
 
 ## Установка из архива

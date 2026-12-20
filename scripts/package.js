@@ -17,9 +17,10 @@ function copy(file) {
 
 try {
     fs.mkdirSync(destination, {recursive: true});
+    fs.mkdirSync(path.join(staging, 'assets'));
     fs.mkdirSync(path.join(staging, 'lib'));
     fs.mkdirSync(path.join(staging, 'prebuilds'));
-    for (const file of [main, types, 'lib/native.js', 'lib/png.js', 'LICENSE', 'README.md']) copy(file);
+    for (const file of [main, types, 'lib/native.js', 'lib/png.js', 'assets/logo.svg', 'LICENSE', 'README.md']) copy(file);
     for (const platform of platforms) {
         const file = 'prebuilds/' + platform + '.node';
         const source = path.join(root, file);

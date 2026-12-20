@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">rooks-same — грач с розовым пикселем в клюве</title>
+  <defs>
+    <path id="rook" d="M105 64 Q98 53 89 45
+                       C92 27 79 14 62 14 Q39 14 30 43
+                       Q19 50 14 72 L6 75 Q10 82 18 84
+                       L6 92 Q14 102 28 102 Q42 112 61 112
+                       C92 112 103 76 78 58 Q92 60 105 64Z"/>
+  </defs>
+  <use xlink:href="#rook" stroke="#fff6e2" stroke-width="8" stroke-linejoin="round"/>
+  <use xlink:href="#rook" fill="#090816"/>
+  <path fill="#073bff" d="M19 76 C29 50 51 43 62 57
+                         C78 78 47 101 23 95 L48 84 L52 77
+                         L19 88 L24 79 L46 70 L50 63Z"/>
+  <circle cx="70" cy="39" r="14" fill="#fff6e2"/>
+  <circle cx="76" cy="44" r="6.5" fill="#040308"/>
+  <circle cx="78" cy="41" r="1.8" fill="#fff"/>
+  <rect x="104" y="56" width="16" height="16" fill="#ff00ff"/>
+</svg>
