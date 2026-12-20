@@ -75,6 +75,12 @@ impl Image {
         self.pixels.len() / 4 / self.stride
     }
 
+    #[inline]
+    pub fn row(&self, y: usize) -> &[u8] {
+        let start = (self.offset + y * self.stride) * 4;
+        &self.pixels[start..start + self.width * 4]
+    }
+
     // Match the flat indexing of Image.getPixel when a neighbor lies outside
     // the comparison rectangle. A missing pixel is never read out of bounds.
     #[inline]
