@@ -63,7 +63,14 @@ pub fn compare(reference: Buffer, current: Buffer, options: Options) -> AsyncTas
     })
 }
 
+#[napi(object)]
+pub struct Rgb {
+    pub r: f64,
+    pub g: f64,
+    pub b: f64,
+}
+
 #[napi]
-pub fn colors(a: u32, b: u32, tolerance: f64) -> bool {
-    color::same(a, b, tolerance)
+pub fn colors(a: Rgb, b: Rgb, tolerance: f64) -> bool {
+    color::same_rgb([a.r, a.g, a.b], [b.r, b.g, b.b], tolerance)
 }

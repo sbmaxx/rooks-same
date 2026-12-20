@@ -3,6 +3,7 @@
 const native = require('./lib/native');
 const {read, DiffImage} = require('./lib/png');
 const parseColor = require('parse-color');
+const defaultTolerance = 2.3;
 
 function rgb(r, g, b) {
     if (![r, g, b].every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
@@ -11,15 +12,24 @@ function rgb(r, g, b) {
     return r | (g << 8) | (b << 16);
 }
 
-function tolerance(value = 2.3) {
+function tolerance(value = defaultTolerance) {
     if (!Number.isFinite(value) || value < 0) throw new TypeError('Expected a non-negative tolerance');
     return value;
 }
 
+function colorChannels({R: r, G: g, B: b}) {
+    if (![r, g, b].every(v => Number.isFinite(v) && v >= 0 && v <= 255)) {
+        throw new TypeError('Expected RGB components between 0 and 255');
+    }
+    return {r, g, b};
+}
+
 function options(opts, drawReference) {
-    if (opts.strict && Object.hasOwn(opts, 'tolerance')) {
+    const hasTolerance = Object.hasOwn(opts, 'tolerance');
+    if (opts.strict && hasTolerance) {
         throw new TypeError('Unable to use "strict" and "tolerance" options together');
     }
+    const configuredTolerance = hasTolerance ? opts.tolerance : defaultTolerance;
     const createDiffImage = drawReference || Boolean(opts.createDiffImage);
     const highlight = createDiffImage && opts.highlightColor
         ? rgb(...(parseColor(opts.highlightColor).rgb ?? []))
@@ -31,10 +41,10 @@ function options(opts, drawReference) {
     }
     return {
         createDiffImage, drawReference, highlight,
-        tolerance: opts.strict ? 0 : tolerance(opts.tolerance),
-        antialiasingTolerance: opts.ignoreAntialiasing === false
-            ? undefined : tolerance(opts.antialiasingTolerance ?? 0),
-        caretWidth: opts.ignoreCaret === false ? undefined : caretWidth,
+        tolerance: opts.strict || configuredTolerance === undefined ? 0 : tolerance(configuredTolerance),
+        antialiasingTolerance: !Object.hasOwn(opts, 'ignoreAntialiasing') || opts.ignoreAntialiasing
+            ? tolerance(opts.antialiasingTolerance ?? 0) : undefined,
+        caretWidth: !Object.hasOwn(opts, 'ignoreCaret') || opts.ignoreCaret ? caretWidth : undefined,
         clusterRadius: opts.shouldCluster ? clusterRadius : undefined,
         stopOnFirstFail: Boolean(opts.stopOnFirstFail)
     };
@@ -97,7 +107,7 @@ rooksSame.createDiff = async opts => {
 };
 
 rooksSame.colors = (a, b, opts) => native.colors(
-    rgb(a.R, a.G, a.B), rgb(b.R, b.G, b.B), tolerance(opts?.tolerance)
+    colorChannels(a), colorChannels(b), tolerance(opts?.tolerance)
 );
 
 module.exports = rooksSame;

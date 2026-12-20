@@ -1,9 +1,9 @@
 //! sRGB (D65) to CIELAB and CIEDE2000 with looks-same's CIE76 shortcuts.
 //! The thresholds and coefficients must match the JS comparator near the JND.
 
-fn lab(rgb: u32) -> [f64; 3] {
-    fn linear(byte: u32) -> f64 {
-        let v = (byte & 255) as f64 / 255.0;
+fn lab([r, g, b]: [f64; 3]) -> [f64; 3] {
+    fn linear(channel: f64) -> f64 {
+        let v = channel / 255.0;
         100.0
             * if v > 0.04045 {
                 ((v + 0.055) / 1.055).powf(2.4)
@@ -18,7 +18,7 @@ fn lab(rgb: u32) -> [f64; 3] {
             7.787 * v + 16.0 / 116.0
         }
     }
-    let (r, g, b) = (linear(rgb), linear(rgb >> 8), linear(rgb >> 16));
+    let (r, g, b) = (linear(r), linear(g), linear(b));
     let x = transform((r * 0.4124 + g * 0.3576 + b * 0.1805) / 95.047);
     let y = transform((r * 0.2126 + g * 0.7152 + b * 0.0722) / 100.0);
     let z = transform((r * 0.0193 + g * 0.1192 + b * 0.9505) / 108.883);
@@ -41,15 +41,17 @@ fn cos(degrees: f64) -> f64 {
     degrees.to_radians().cos()
 }
 
-pub fn same(first: u32, second: u32, tolerance: f64) -> bool {
+pub fn same_rgb(first: [f64; 3], second: [f64; 3], tolerance: f64) -> bool {
     if first == second {
         return true;
     }
     if tolerance == 0.0 {
         return false;
     }
-    let [l1, a1, b1] = lab(first);
-    let [l2, a2, b2] = lab(second);
+    same_lab(lab(first), lab(second), tolerance)
+}
+
+fn same_lab([l1, a1, b1]: [f64; 3], [l2, a2, b2]: [f64; 3], tolerance: f64) -> bool {
     let cie76 = ((l1 - l2).powi(2) + (a1 - a2).powi(2) + (b1 - b2).powi(2)).sqrt();
     if cie76 >= tolerance * 6.2 {
         return false;
@@ -92,6 +94,15 @@ pub fn same(first: u32, second: u32, tolerance: f64) -> bool {
 
 // Cache only the color decision. Antialiasing and carets depend on position.
 const SLOTS: usize = 4096;
+
+fn unpack_rgb(rgb: u32) -> [f64; 3] {
+    [
+        (rgb & 255) as f64,
+        ((rgb >> 8) & 255) as f64,
+        ((rgb >> 16) & 255) as f64,
+    ]
+}
+
 pub struct ColorCache {
     keys: Box<[u64]>,
     values: Box<[bool]>,
@@ -119,7 +130,7 @@ impl ColorCache {
         let slot = (hash >> (32 - SLOTS.ilog2())) as usize;
         if self.keys[slot] != key {
             self.keys[slot] = key;
-            self.values[slot] = same(a, b, self.tolerance);
+            self.values[slot] = same_lab(lab(unpack_rgb(a)), lab(unpack_rgb(b)), self.tolerance);
         }
         self.values[slot]
     }
