@@ -46,6 +46,53 @@ test('WebdriverIO base64 screenshot and reference file match looks-same', async 
     assert.deepEqual(result.diffBounds, {left: 48, top: 568, right: 847, bottom: 639});
 });
 
+test('real screenshots match looks-same across input formats and comparison modes', async t => {
+    const files = [fixture('reference'), fixture('actual')];
+    const buffers = await Promise.all(files.map(file => fs.readFile(file)));
+    const box = {left: 32, top: 560, right: 863, bottom: 647};
+    const cropped = [
+        {source: files[0], boundingBox: {...box}},
+        {source: buffers[1], boundingBox: {...box}}
+    ];
+    const filtered = {ignoreCaret: true, ignoreAntialiasing: true, antialiasingTolerance: 6};
+    const clustered = {shouldCluster: true, clustersSize: 4, highlightColor: '#22aa55'};
+
+    for (const [name, inputs, opts] of [
+        ['files with default settings', files, {}],
+        ['buffers with strict RGB and diff PNG', buffers, {...exact, createDiffImage: true}],
+        ['buffers with both filters and diff PNG', buffers, {...filtered, createDiffImage: true}],
+        ['inclusive crop with clusters and custom highlight', cropped, {...filtered, ...clustered, createDiffImage: true}],
+        ['inclusive crop stopping at the first difference', cropped, {...exact, stopOnFirstFail: true}]
+    ]) {
+        await t.test(name, async () => {
+            const result = await parity(...inputs, opts);
+            assert.equal(result.equal, false);
+            const area = await rooksSame.getDiffArea(...inputs, {...opts});
+            assert.deepEqual(area, await looksSame.getDiffArea(...inputs, {...opts}));
+            if (inputs === cropped && opts.createDiffImage) {
+                assert.equal(result.totalPixels, (box.right - box.left + 1) * (box.bottom - box.top + 1));
+                const {left, top, right, bottom} = result.diffBounds;
+                assert.deepEqual(area, {
+                    left: left + box.left, top: top + box.top, right: right + box.left, bottom: bottom + box.top
+                });
+            }
+            if (opts.stopOnFirstFail) {
+                assert.equal(area.left, area.right);
+                assert.equal(area.top, area.bottom);
+            }
+        });
+    }
+
+    await t.test('createDiff produces identical PNG bytes from the full and cropped reference', async () => {
+        for (const [reference, current] of [files, cropped]) {
+            const opts = {reference, current, ...filtered, highlightColor: clustered.highlightColor};
+            const expected = await looksSame.createDiff({...opts});
+            const actual = await rooksSame.createDiff({...opts});
+            assert(actual.equals(expected), 'createDiff PNG bytes differ');
+        }
+    });
+});
+
 test('both byte-identical and differently encoded equal PNGs', async () => {
     const a = png(20, 20);
     const b = png(20, 20, undefined, {deflateLevel: 0});
