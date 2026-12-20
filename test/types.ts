@@ -21,6 +21,14 @@ async function checkScreenshot(png: Buffer, reference: string, opts: rooksSame.L
     if (!preparedDiff.equal) await preparedDiff.diffImage.createBuffer();
     await rooksSame.getDiffArea(prepared, current);
     await rooksSame.createDiff({reference: prepared, current});
+    const inputs = [png, current, reference] as const;
+    const batch = await rooksSame.compareBatch(prepared, inputs, {concurrency: 2, createDiffImage: true});
+    for (const entry of batch) {
+        if (!entry.equal) await entry.diffImage.createBuffer('png');
+    }
+    const noDiff: rooksSame.LooksSameResult[] = await rooksSame.compareBatch(reference, inputs);
+    const either: rooksSame.LooksSameResult<boolean>[] = await rooksSame.compareBatch(prepared, inputs, opts);
+    console.log(noDiff.length, either.length);
     const basic = await rooksSame(reference, png, opts);
     return {area, diff, equal: basic.equal};
 }
