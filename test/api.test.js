@@ -122,6 +122,11 @@ test('SIMD blocks respect cropped rows, tails and alpha', async () => {
             const draw = {...opts, reference, current};
             const expected = await looksSame.createDiff({...draw});
             assert((await rooksSame.createDiff({...draw})).equals(expected));
+            if (width === 33 && !positions.length) {
+                const wider = {...current, boundingBox: {...current.boundingBox, right: width + 3}};
+                await parity(reference, wider, {...opts, createDiffImage: true});
+                await parity(reference, wider, opts);
+            }
         }
     }
 });
