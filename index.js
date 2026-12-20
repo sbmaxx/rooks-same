@@ -4,6 +4,7 @@ const native = require('./lib/native');
 const {read, DiffImage} = require('./lib/png');
 const parseColor = require('parse-color');
 const defaultTolerance = 2.3;
+// Weak keys let prepared images be collected when callers release their handles.
 const preparedReferences = new WeakMap();
 
 function rgb(r, g, b) {

@@ -1,26 +1,30 @@
 # rooks-same
 
-![Грач с розовым пикселем в клюве](./assets/logo.svg)
+[Русская версия](./README.ru.md)
 
-Пакет для сравнения PNG-скриншотов в Node.js. Поддерживает основной API [looks-same 10.0.1](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b). Декодирование PNG и сравнение выполняются в Rust через Node-API в пуле потоков libuv. JavaScript отвечает за работу с файлами и формирование PNG для отчёта.
+![A rook holding a pink pixel in its beak](./assets/logo.svg)
 
-## Установка
+Compare PNG screenshots in Node.js using the core [looks-same 10.0.1](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b) API. Rust decodes and compares images through Node-API on the libuv worker pool. JavaScript handles file I/O and encodes diff PNGs for reports.
 
-Пакет поддерживает macOS и Linux с glibc 2.34 или новее на x64 и arm64. Для установки достаточно Node.js 18.18 или новее и npm. Устанавливайте опубликованный релиз по точной версии:
+## Installation
+
+Prebuilt binaries support macOS and Linux with glibc 2.34 or later on x64 and arm64. You need Node.js 18.18 or later and npm. To install the first npm release by exact version, run
 
 ```sh
 npm install --ignore-scripts --save-dev --save-exact rooks-same@0.1.0 --registry=https://registry.npmjs.org
 ```
 
-Для установки сборки из GitHub скачайте `.tgz` из артефакта `rooks-same-<SHA>` успешного запуска [CI](https://github.com/sbmaxx/rooks-same/actions/workflows/ci.yml):
+The first npm release supports PNG comparison. SIMD, `prepareReference()`, `compareBatch()`, and RGBA8 inputs are documented for the current GitHub build.
+
+To install a GitHub build, download the `.tgz` from the `rooks-same-<SHA>` artifact of a successful [CI run](https://github.com/sbmaxx/rooks-same/actions/workflows/ci.yml).
 
 ```sh
 npm install --ignore-scripts --save-dev /path/to/rooks-same-0.1.0.tgz
 ```
 
-## Сборка из исходников
+## Building from source
 
-Нужны Node.js 18.18 или новее, npm, Rust от 1.88 с Cargo и системный линкер. Готовые бинарники хранятся вне Git.
+You need Node.js 18.18 or later, npm, Rust 1.88 or later with Cargo, and a system linker. Prebuilt binaries are distributed through CI artifacts.
 
 ```sh
 npm ci
@@ -29,23 +33,23 @@ npm run test:types
 npm run benchmark
 ```
 
-В клоне репозитория `npm ci` собирает release-модуль в `prebuilds/<platform>-<arch>.node`. После изменения Rust-кода или установки с `--ignore-scripts` выполните `npm run build`. При кросс-сборке укажите цель, например `npm run build -- x86_64-unknown-linux-gnu`, и настройте соответствующий тулчейн и линкер.
+In a source checkout, `npm ci` builds the release module at `prebuilds/<platform>-<arch>.node`. Run `npm run build` after changing Rust code or installing with `--ignore-scripts`. For cross-compilation, configure the target toolchain and linker, then pass the target, for example `npm run build -- x86_64-unknown-linux-gnu`.
 
-Поместите четыре сборки для текущего коммита в `prebuilds/`, затем выполните:
+Put all four binaries for the current commit in `prebuilds/`, then run
 
 ```sh
 npm run package
 npm run test:package
 ```
 
-Первая команда создаёт `dist/rooks-same-<version>.tgz`. Вторая устанавливает этот архив в пустой временный проект и проверяет сравнение двух скриншотов. Корневой манифест приватный.
+The first command creates `dist/rooks-same-<version>.tgz`. The second installs it in an empty temporary project and compares two screenshots. The root manifest is private.
 
-## Пример для WebdriverIO
+## WebdriverIO example
 
 ```js
 const rooksSame = require('rooks-same');
 
-it('проверяет кнопку оформления заказа', async () => {
+it('checks the checkout button', async () => {
     const current = Buffer.from(await browser.takeScreenshot(), 'base64');
     const result = await rooksSame('reference.png', current, {
         createDiffImage: true,
@@ -55,139 +59,139 @@ it('проверяет кнопку оформления заказа', async ()
 
     if (!result.equal) {
         await result.diffImage.save('diff.png');
-        throw new Error(`Отличаются ${result.differentPixels} пикселей`);
+        throw new Error(`${result.differentPixels} pixels differ`);
     }
 });
 ```
 
-Входы можно передавать как путь, PNG в `Buffer` или `{source, boundingBox: {left, top, right, bottom}}`. Границы включительные. Для запуска из корня этого проекта вместо имени пакета используйте `require('./')`.
+Inputs can be file paths, PNG `Buffer` objects, or `{source, boundingBox: {left, top, right, bottom}}` objects. Bounding box edges are inclusive. To run examples from the source checkout, use `require('./')`.
 
-## Декодированные изображения RGBA8
+## Decoded RGBA8 images
 
-Если пиксели уже декодированы, передайте объект с буфером и размерами:
+If you already have decoded pixels, pass the buffer and its dimensions.
 
 ```js
 const current = {data: rgbaBuffer, width, height};
 const result = await rooksSame('reference.png', current, {createDiffImage: true});
 ```
 
-Четыре байта каждого пикселя идут в порядке R, G, B, A. Строки хранятся сверху вниз, без промежутков. Длина буфера равна `width * height * 4`, размеры должны быть положительными целыми числами, максимум 67 108 864 пикселей. Обычный `Buffer` распознаётся как PNG. При сравнении альфа игнорируется.
+Store pixels as four bytes in R, G, B, A order, with rows packed top to bottom. The buffer length must be `width * height * 4`. Dimensions must be positive integers, with a limit of 67,108,864 pixels. A bare `Buffer` is interpreted as PNG. Comparisons ignore the alpha channel.
 
-RGBA8 можно использовать с обеих сторон, в `{source, boundingBox}`, `prepareReference()` и `compareBatch()`. Держите входной буфер неизменным до завершения промиса. Rust использует собственную копию для фоновой работы. После подготовки эталон хранит свой снимок пикселей.
+RGBA8 works on either side of a comparison and with `{source, boundingBox}`, `prepareReference()`, and `compareBatch()`. Keep the input buffer unchanged until the promise settles. Rust uses its own copy for background work. A prepared reference keeps its own pixel snapshot.
 
-## Подготовленный эталон
+## Prepared references
 
-Для серии сравнений один раз подготовьте эталон из пути, PNG-буфера или изображения с обрезкой:
+For a series of comparisons, prepare the reference once from a file path, a PNG buffer, or an image with a bounding box.
 
 ```js
 const reference = await rooksSame.prepareReference('reference.png');
 const results = await rooksSame.compareBatch(reference, screenshots, {concurrency: 4, createDiffImage: true});
 ```
 
-Подготовка сохраняет снимок исходных байтов и декодирует его в фоновом потоке. Изменения файла или буфера после подготовки на результат не влияют. Параллельные сравнения используют одну декодированную копию. Она освобождается после завершения сравнений и сборки мусора подготовленного эталона.
+Preparation snapshots the source bytes and decodes the image on a worker thread. Subsequent comparisons use that snapshot even if the source file or buffer changes. Concurrent comparisons share a single decoded image. It is released once the comparisons finish and the prepared reference is garbage-collected.
 
-Подготовленный эталон можно передать как первый аргумент сравнения, в `getDiffArea` или как `reference` в `createDiff`. Координаты и результаты совпадают с обычным вызовом. Для одинаковых PNG без обрезки сохраняется ранний выход с `diffImage: null` без счётчиков пикселей.
+Pass a prepared reference as the first argument to a comparison or `getDiffArea`, or as `reference` to `createDiff`. Coordinates and results match the corresponding call with an ordinary reference. Identical uncropped PNGs use the same fast path and return `diffImage: null` with the pixel counts omitted.
 
-## Пакетное сравнение
+## Batch comparison
 
-`compareBatch(reference, screenshots, options)` принимает обычный или подготовленный эталон и сохраняет порядок входного массива. Обычный эталон подготавливается один раз на серию. Поддерживаются опции одиночного сравнения и `concurrency`, положительное целое число с умолчанием 4. Пустой массив возвращает `[]`.
+`compareBatch(reference, screenshots, options)` accepts an ordinary or prepared reference and returns results in input order. An ordinary reference is prepared once per batch. It accepts the options for a single comparison plus `concurrency`, a positive integer that defaults to 4. An empty input array returns `[]`.
 
-При ошибке входа новые сравнения перестают запускаться, уже начатые завершаются, после чего промис отклоняется. Сообщение содержит индекс входа с нуля, а `error.cause` содержит исходную ошибку. Результаты с `createDiffImage: true` сохраняют все картинки различий до возврата массива.
+If an input fails, the batch stops starting new comparisons and waits for active comparisons to finish before rejecting. The error message includes the zero-based input index, and `error.cause` contains the original error. With `createDiffImage: true`, the result array holds all diff images.
 
-## API и ограничения
+## API and limits
 
-- `await rooksSame(reference, current, options)` возвращает `equal`, `metaInfo`, `diffBounds` и `diffClusters`. Побайтово одинаковые PNG без обрезки обрабатываются без распаковки. Как и в оригинале, при таком раннем выходе отсутствуют счётчики пикселей.
-- `createDiffImage: true` добавляет к результату сравнения пикселей `differentPixels`, `totalPixels` и `diffImage`. При совпадении `diffImage` равен `null`. Изображение готово к чтению сразу, а `await diffImage.init()` поддерживается для совместимости. `getPixel(x, y)` возвращает цвет `{R, G, B}`. `getActualCoord(x, y)` возвращает `{x, y}` в локальных координатах итоговой картинки. `save(path)` и `createBuffer('png')` кодируют PNG по запросу.
-- `await rooksSame.getDiffArea(reference, current, options)` возвращает границы различий либо `null`. Для обрезанных изображений координаты отсчитываются от начала эталона. При создании картинки различий координаты локальны для этой картинки.
-- `await rooksSame.createDiff({reference, current, highlightColor: '#ff00ff'})` возвращает PNG. С параметром `diff` записывает его по заданному пути. В этом методе фон берётся из эталона, а в режиме `createDiffImage` из текущего снимка.
-- `rooksSame.colors(a, b, {tolerance: 2.3})` синхронно сравнивает два цвета вида `{R, G, B}`. Каналы принимают целые и дробные значения от 0 до 255. При `tolerance: undefined` метод использует порог 2,3. Альфа-канал при сравнении игнорируется.
-- При сравнении изображений по умолчанию порог CIEDE2000 равен 2,3, игнорируются каретка и сглаживание. Явное `ignoreCaret: undefined` или `ignoreAntialiasing: undefined` отключает соответствующий фильтр. При `tolerance: undefined` базовое сравнение RGB точное, фильтры применяются по настройкам. Для точного сравнения без фильтров передайте `{strict: true, ignoreCaret: false, ignoreAntialiasing: false}`. Режим `strict: true` несовместим с любым явно заданным `tolerance`, включая `undefined`.
-- Поддерживаются `pixelRatio`, `antialiasingTolerance`, `shouldCluster`, `clustersSize` и `stopOnFirstFail`. Ранний выход по первому отличию работает без генерации изображения. Полные типы приведены в [index.d.ts](./index.d.ts).
-- Отличия от `looks-same@10.0.1` включают рабочий `createBuffer('raw')` и `createDiff({extension: 'raw', ...})`, которые возвращают плотно упакованный RGBA8 без заголовка. При чтении проверяются формат PNG, размеры и границы обрезки. Поддерживаются статические PNG. Размер отдельного исходника и итогового полотна ограничен 67 108 864 пикселями для контроля памяти. При параллельных сравнениях учитывайте память двух декодированных изображений и результата, по 4 байта на пиксель.
+- `await rooksSame(reference, current, options)` returns `equal`, `metaInfo`, `diffBounds`, and `diffClusters`. Byte-identical uncropped PNGs take a fast path that skips decoding and omits the pixel counts, as in `looks-same`.
+- `createDiffImage: true` adds `differentPixels`, `totalPixels`, and `diffImage` when the comparison reaches the pixels. When the images match, `diffImage` is `null`. Diff images are ready to read immediately and support `await diffImage.init()` for compatibility. `getPixel(x, y)` returns `{R, G, B}`. `getActualCoord(x, y)` returns `{x, y}` in local diff-image coordinates. `save(path)` and `createBuffer('png')` encode the PNG on demand.
+- `await rooksSame.getDiffArea(reference, current, options)` returns the bounds of the differences or `null`. For cropped comparisons, the returned bounds are relative to the original reference image. Bounds returned with a generated diff image are local to that image.
+- `await rooksSame.createDiff({reference, current, highlightColor: '#ff00ff'})` returns a PNG. Pass `diff` to write the PNG to that path. `createDiff` uses the reference as the background, while `createDiffImage` uses the current screenshot.
+- `rooksSame.colors(a, b, {tolerance: 2.3})` synchronously compares two `{R, G, B}` colors. Channels accept integer and fractional values from 0 to 255. This method uses a threshold of 2.3 when `tolerance` is `undefined` and ignores alpha.
+- Image comparisons use a CIEDE2000 threshold of 2.3 by default and ignore carets and antialiasing. Explicitly passing `ignoreCaret: undefined` or `ignoreAntialiasing: undefined` disables that filter. Explicitly passing `tolerance: undefined` selects exact RGB comparison before applying the configured filters. For exact comparison with both filters disabled, pass `{strict: true, ignoreCaret: false, ignoreAntialiasing: false}`. `strict: true` is incompatible with an explicit `tolerance`, including `undefined`.
+- The API supports `pixelRatio`, `antialiasingTolerance`, `shouldCluster`, `clustersSize`, and `stopOnFirstFail`. The first-difference shortcut applies when diff image generation is off. See [index.d.ts](./index.d.ts) for the full types.
+- `createBuffer('raw')` and `createDiff({extension: 'raw', ...})` return tightly packed RGBA8 without a header. The package validates the PNG format, dimensions, and crop bounds. It supports static PNGs and limits each input and the final canvas to 67,108,864 pixels. When running comparisons concurrently, budget four bytes per pixel for each of the two decoded inputs and the diff image.
 
-## Замеры
+## Benchmarks
 
-Итоговый прогон от 20 декабря 2026 года для коммита [`41e6bb4`](https://github.com/sbmaxx/rooks-same/tree/41e6bb4ae7fa502a00accfbfdedfa6e60b2718c1). Apple M1 Pro, macOS 15.1 arm64, Node.js 25.6.1, Rust 1.93.1, сборка `release`.
+Final run on December 20, 2026 for commit [`41e6bb4`](https://github.com/sbmaxx/rooks-same/tree/41e6bb4ae7fa502a00accfbfdedfa6e60b2718c1). Apple M1 Pro, macOS 15.1 arm64, Node.js 25.6.1, Rust 1.93.1, release build.
 
-### Сравнение с `looks-same@10.0.1`
+### Comparison with `looks-same@10.0.1`
 
-| Сценарий | looks-same, медиана, мс | rooks-same, медиана, мс | Ускорение |
+| Scenario | looks-same median, ms | rooks-same median, ms | Speedup |
 | --- | ---: | ---: | ---: |
-| Web Avg Diff | 28,996 | 10,734 | 2,70× |
-| Web Avg Success | 14,025 | 2,370 | 5,92× |
-| Побайтово одинаковые PNG | 0,004 | 0,004 | ранний выход |
-| 1% различий | 42,388 | 13,050 | 3,25× |
-| 10% различий | 59,018 | 26,032 | 2,27× |
-| Полностью разные снимки | 111,806 | 36,384 | 3,07× |
-| Button, исходная пара скриншотов | 29,987 | 9,397 | 3,19× |
+| Web Avg Diff | 28.996 | 10.734 | 2.70× |
+| Web Avg Success | 14.025 | 2.370 | 5.92× |
+| Byte-identical PNGs | 0.004 | 0.004 | Fast path |
+| 1% difference | 42.388 | 13.050 | 3.25× |
+| 10% difference | 59.018 | 26.032 | 2.27× |
+| Fully different screenshots | 111.806 | 36.384 | 3.07× |
+| Button, original screenshot pair | 29.987 | 9.397 | 3.19× |
 
-Суммарное время 112 измерений на библиотеку — **4 688,1 мс → 1 582,4 мс (2,96×)**. В отдельном прогоне только исходной пары медианы составили **32,028 мс → 9,589 мс (3,34×)**. Метаданные и байты PNG различий совпали.
+Across 112 measurements per library, total time fell from **4,688.1 ms to 1,582.4 ms (2.96×)**. In a separate run of the original screenshot pair, the median fell from **32.028 ms to 9.589 ms (3.34×)**. The metadata and encoded diff PNGs matched.
 
-`npm run benchmark` прогоняет все семь сценариев с фиксированным начальным значением генератора. Для отдельного прогона передайте файлы парами в порядке «эталон, текущий снимок».
+`npm run benchmark` runs all seven scenarios using a fixed generator seed. To benchmark a particular pair, pass the reference path followed by the current screenshot path.
 
 ```sh
 npm run benchmark
 npm run benchmark -- benchmark/fixtures/reference.png benchmark/fixtures/actual.png
 ```
 
-Для каждого сценария и каждой библиотеки выполняются 4 прогрева и 16 измерений на одних и тех же входах. Время включает сравнение двух PNG-буферов и кодирование PNG различий. Захват через WebDriver, чтение файлов и подготовка пар выполняются за пределами замера. Синтетические Web Avg моделируют распределение отличий и содержат много повторяющихся цветов.
+Each library runs four warmups and 16 measurements per scenario on identical inputs. The timing includes comparison of the two PNG buffers and diff PNG encoding. WebDriver capture, file reads, and input preparation happen outside the timed section. The synthetic Web Avg scenarios model patterns of differences and contain many repeated colors.
 
 ### SIMD
 
-`node benchmark/simd.js <путь к установленному rooks-same@0.1.0>` измеряет обход уже декодированных кадров и полное сравнение с опубликованной версией 0.1.0. Медианы из 16 измерений после 4 прогревов, в миллисекундах.
+`node benchmark/simd.js <path-to-installed-rooks-same-0.1.0>` measures traversal of already decoded images and end-to-end comparison against the published 0.1.0 release. Values are medians in milliseconds across 16 measurements after four warmups.
 
-| Изменение | Картинка различий | Обход, скалярный → текущий | Полный вызов, 0.1.0 → текущий |
+| Change | Diff image | Traversal, scalar → current | End to end, 0.1.0 → current |
 | --- | --- | ---: | ---: |
-| Небольшое | Нет | 2,916 → 0,154 | 5,350 → 3,111 |
-| Небольшое | Да | 2,562 → 0,404 | 10,763 → 8,657 |
-| Все пиксели разные | Нет | 2,827 → 2,823 | 6,056 → 5,904 |
-| Все пиксели разные | Да | 3,209 → 3,194 | 10,136 → 9,652 |
+| Small change | No | 2.916 → 0.154 | 5.350 → 3.111 |
+| Small change | Yes | 2.562 → 0.404 | 10.763 → 8.657 |
+| Every pixel differs | No | 2.827 → 2.823 | 6.056 → 5.904 |
+| Every pixel differs | Yes | 3.209 → 3.194 | 10.136 → 9.652 |
 
-Для кадров, где все пиксели разные, текущая реализация выбирает скалярный обход. Замеры SSE2 на Linux x64 и NEON на macOS arm64 приведены в [результатах задачи #6](https://github.com/sbmaxx/rooks-same/issues/6#issuecomment-7892091208).
+The current implementation uses scalar traversal for the fully different frames in this benchmark. See the [results for issue #6](https://github.com/sbmaxx/rooks-same/issues/6#issuecomment-7892091208) for SSE2 measurements on Linux x64 and NEON on macOS arm64.
 
-### Подготовленный эталон
+### Prepared references
 
-`node benchmark/reference.js` измеряет время всей серии с учётом подготовки эталона и кодирования PNG различий. Медианы трёх отдельных процессов на режим.
+`node benchmark/reference.js` measures the full series, including reference preparation and diff PNG encoding. The table shows medians from three separate processes per mode.
 
-| Вход | Сравнений | Подготовка, мс | Вся серия, обычная → с подготовкой, мс | Пик RSS, обычная → с подготовкой, МиБ |
+| Input | Comparisons | Preparation, ms | Total, ordinary → prepared, ms | Peak RSS, ordinary → prepared, MiB |
 | --- | ---: | ---: | ---: | ---: |
-| Пути | 1 | 1,50 | 11,81 → 12,78 | 68,30 → 65,80 |
-| Пути | 10 | 1,55 | 100,09 → 90,97 | 126,72 → 110,55 |
-| Пути | 100 | 1,49 | 967,61 → 841,91 | 214,13 → 199,52 |
-| PNG-буферы | 1 | 1,21 | 11,34 → 11,46 | 62,34 → 62,28 |
-| PNG-буферы | 10 | 1,26 | 100,93 → 86,98 | 114,86 → 108,88 |
-| PNG-буферы | 100 | 1,28 | 947,46 → 835,61 | 211,41 → 218,88 |
+| Paths | 1 | 1.50 | 11.81 → 12.78 | 68.30 → 65.80 |
+| Paths | 10 | 1.55 | 100.09 → 90.97 | 126.72 → 110.55 |
+| Paths | 100 | 1.49 | 967.61 → 841.91 | 214.13 → 199.52 |
+| PNG buffers | 1 | 1.21 | 11.34 → 11.46 | 62.34 → 62.28 |
+| PNG buffers | 10 | 1.26 | 100.93 → 86.98 | 114.86 → 108.88 |
+| PNG buffers | 100 | 1.28 | 947.46 → 835.61 | 211.41 → 218.88 |
 
-### Пакетное сравнение
+### Batch comparison
 
-`node benchmark/batch.js` сравнивает серии из 32 скриншотов. Медианы трёх отдельных процессов на режим. В режиме с картинками сохраняются все RGBA-результаты. Кодирование PNG для сверки выполняется после замера времени и памяти.
+`node benchmark/batch.js` compares batches of 32 screenshots. The table shows medians from three separate processes per mode. The diff image mode retains all RGBA results. The benchmark encodes PNGs to check parity after measuring time and memory.
 
-| Режим | Картинки различий | Время, мс | Снимков/с | Пик RSS, МиБ |
+| Mode | Diff images | Time, ms | Screenshots/s | Peak RSS, MiB |
 | --- | --- | ---: | ---: | ---: |
-| Последовательно | Нет | 125,24 | 255,51 | 72,39 |
-| Пакет, параллелизм 1 | Нет | 90,78 | 352,51 | 64,06 |
-| Пакет, параллелизм 2 | Нет | 47,64 | 671,72 | 67,39 |
-| Пакет, параллелизм 4 | Нет | 25,96 | 1 232,64 | 75,94 |
-| Последовательно | Да | 136,31 | 234,77 | 161,72 |
-| Пакет, параллелизм 1 | Да | 101,22 | 316,15 | 150,69 |
-| Пакет, параллелизм 2 | Да | 54,50 | 587,13 | 159,83 |
-| Пакет, параллелизм 4 | Да | 30,53 | 1 047,98 | 160,78 |
+| Sequential | No | 125.24 | 255.51 | 72.39 |
+| Batch, concurrency 1 | No | 90.78 | 352.51 | 64.06 |
+| Batch, concurrency 2 | No | 47.64 | 671.72 | 67.39 |
+| Batch, concurrency 4 | No | 25.96 | 1,232.64 | 75.94 |
+| Sequential | Yes | 136.31 | 234.77 | 161.72 |
+| Batch, concurrency 1 | Yes | 101.22 | 316.15 | 150.69 |
+| Batch, concurrency 2 | Yes | 54.50 | 587.13 | 159.83 |
+| Batch, concurrency 4 | Yes | 30.53 | 1,047.98 | 160.78 |
 
-### Входы RGBA8
+### RGBA8 inputs
 
-`node benchmark/rgba.js` сверяет результаты четырёх вариантов обработки исходной пары. Время включает кодирование PNG различий. Медианы из 16 измерений после 4 прогревов.
+`node benchmark/rgba.js` verifies identical results across four ways of processing the original pair. Timings include diff PNG encoding. The table shows medians across 16 measurements after four warmups.
 
-| Вход | Медиана, мс |
+| Input | Median, ms |
 | --- | ---: |
-| PNG с декодированием в Rust | 9,407 |
-| Уже декодированный RGBA8 | 7,465 |
-| Декодирование двух PNG через Sharp | 11,223 |
-| Готовый эталон RGBA8 и декодирование текущего PNG через Sharp | 10,195 |
+| PNGs decoded in Rust | 9.407 |
+| Already decoded RGBA8 | 7.465 |
+| Both PNGs decoded with Sharp | 11.223 |
+| Already decoded RGBA8 reference, current PNG decoded with Sharp | 10.195 |
 
-Готовые пиксели сократили время примерно на 21%. С декодированием через Sharp полный путь занял больше времени, чем сравнение исходных PNG.
+Using decoded pixels reduced the time by about 21%. Including Sharp decoding made the full path slower than comparing the original PNGs directly.
 
-Локальные тесты используют установленный `looks-same` как эталон поведения. Эта зависимость требуется только для разработки. Для проверки исходников Rust выполняйте `cargo fmt --check` и `cargo clippy --locked --all-targets -- -D warnings`.
+Local tests use `looks-same` as the behavioral reference. It is a development dependency. To check the Rust source, run `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings`.
 
-## Происхождение
+## Credits
 
-Генераторы и файлы в `benchmark/fixtures` взяты из [gemini-testing/looks-same](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b/benchmark). Правила сравнения цветов, сглаживания, каретки и кластеров адаптированы из того же проекта. См. [лицензию MIT](./LICENSE).
+The generators and files in `benchmark/fixtures` come from [gemini-testing/looks-same](https://github.com/gemini-testing/looks-same/tree/aa0be3758e68c4f7658cf609e3bf09b74e56884b/benchmark). Color comparison, antialiasing, caret detection, and clustering are adapted from the same project. See the [MIT license](./LICENSE).

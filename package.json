@@ -7,6 +7,7 @@
   "main": "index.js",
   "types": "index.d.ts",
   "files": [
+    "README.ru.md",
     "assets/logo.svg",
     "index.js",
     "index.d.ts",
