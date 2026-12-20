@@ -4,7 +4,7 @@
 
 ## Установка из архива
 
-Готовый архив поддерживает macOS и Linux с glibc на x64 и arm64. Для установки достаточно Node.js 18.18 или новее и npm. В проекте с WebdriverIO выполните:
+Готовый архив поддерживает macOS и Linux с glibc 2.34 или новее на x64 и arm64. Для установки достаточно Node.js 18.18 или новее и npm. Скачайте `.tgz` из артефакта `rooks-same-<SHA>` успешного запуска [CI](https://github.com/sbmaxx/rooks-same/actions/workflows/ci.yml). В проекте с WebdriverIO выполните:
 
 ```sh
 npm install --ignore-scripts --save-dev /path/to/rooks-same-0.1.0.tgz
