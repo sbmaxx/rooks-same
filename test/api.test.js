@@ -111,6 +111,39 @@ test('default tolerance, strict mode and alpha handling', async () => {
     assert.equal((await rooksSame(a, b, {tolerance: 0})).equal, false);
 });
 
+test('undefined image tolerance compares RGB exactly while colors uses its default', async () => {
+    const first = {R: 255, G: 0, B: 0};
+    const second = {R: 254, G: 1, B: 1};
+    const a = png(2, 1, () => [first.R, first.G, first.B, 255]);
+    const b = png(2, 1, () => [second.R, second.G, second.B, 255]);
+    const opts = {ignoreCaret: false, ignoreAntialiasing: false};
+    assert.equal((await parity(a, b, opts)).equal, true);
+    assert.equal((await parity(a, b, {...opts, tolerance: undefined})).equal, false);
+    assert.deepEqual(await rooksSame.getDiffArea(a, b, {...opts, tolerance: undefined}),
+        await looksSame.getDiffArea(a, b, {...opts, tolerance: undefined}));
+
+    for (const compare of [rooksSame, looksSame]) {
+        await assert.rejects(compare(a, b, {strict: true, tolerance: undefined}), TypeError);
+        const colorOptions = {tolerance: undefined};
+        assert.equal(compare.colors(first, second, colorOptions), true);
+    }
+    const frozen = Object.freeze({tolerance: undefined});
+    assert.equal(rooksSame.colors(first, second, frozen), true);
+    assert.equal(frozen.tolerance, undefined);
+});
+
+test('an explicitly undefined filter is disabled', async () => {
+    const blank = png(12, 8);
+    const caret = png(12, 8, (x, y) => x === 2 && y >= 1 ? black : white);
+    const edge = png(12, 8, x => x < 6 ? black : white);
+    const smoothEdge = png(12, 8, x => x === 5 ? [128, 128, 128, 255] : x < 6 ? black : white);
+
+    assert.equal((await parity(blank, caret, {})).equal, true);
+    assert.equal((await parity(blank, caret, {ignoreCaret: undefined})).equal, false);
+    assert.equal((await parity(edge, smoothEdge, {ignoreCaret: false})).equal, true);
+    assert.equal((await parity(edge, smoothEdge, {ignoreCaret: false, ignoreAntialiasing: undefined})).equal, false);
+});
+
 test('one caret is ignored, respecting pixelRatio and image boundaries', async () => {
     const a = png(12, 8);
     for (const width of [1, 2, 3]) {
@@ -173,6 +206,22 @@ test('createDiff draws the reference, comparison draws the current image', async
         PNG.sync.read(reference).data);
 });
 
+test('a cropped diff image exposes RGB pixels and local coordinates', async () => {
+    const a = {source: png(4, 3), boundingBox: {left: 1, top: 1, right: 3, bottom: 2}};
+    const b = {source: png(4, 3, (x, y) => x === 2 && y === 1 ? black : white), boundingBox: {...a.boundingBox}};
+    const opts = {...exact, createDiffImage: true, highlightColor: '#22aa55'};
+    const {diffImage: expected} = await looksSame(a, b, {...opts});
+    const {diffImage: actual} = await rooksSame(a, b, Object.freeze({...opts}));
+    for (let i = 0; i < 2; i++) {
+        assert.equal(await actual.init(), await expected.init());
+        assert.deepEqual(actual.getActualCoord(1, 0), expected.getActualCoord(1, 0));
+        assert.deepEqual(actual.getActualCoord(1, 0), {x: 1, y: 0});
+        assert.deepEqual(actual.getPixel(1, 0), expected.getPixel(1, 0));
+        assert.deepEqual(actual.getPixel(1, 0), {R: 34, G: 170, B: 85});
+        assert.deepEqual(actual.getPixel(0, 0), expected.getPixel(0, 0));
+    }
+});
+
 test('save and createDiff with a path write readable PNGs', async t => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rooks-same-'));
     t.after(() => fs.rm(dir, {recursive: true, force: true}));
@@ -196,6 +245,19 @@ test('color decisions agree at different thresholds', () => {
         const tolerance = [0, 1, 2.3, 4, 10][i % 5];
         assert.equal(rooksSame.colors(a, b, {tolerance}), looksSame.colors(a, b, {tolerance}));
     }
+});
+
+test('fractional RGB channels preserve decisions around the default threshold', () => {
+    const first = {R: 124.25, G: 43.5, B: 192.75};
+    for (const [G, equal] of [[56.7, true], [56.8, false]]) {
+        const second = {...first, G};
+        assert.equal(rooksSame.colors(first, second, {tolerance: 2.3}), equal);
+        for (const tolerance of [0, 2.29, 2.3, 2.31, undefined]) {
+            assert.equal(rooksSame.colors(first, second, {tolerance}), looksSame.colors(first, second, {tolerance}));
+        }
+    }
+    assert.equal(rooksSame.colors(first, first, {tolerance: 0}), true);
+    assert.throws(() => rooksSame.colors(first, {...first, B: 255.1}), TypeError);
 });
 
 test('independent concurrent comparisons on mixed colors', async () => {

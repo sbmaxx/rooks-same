@@ -30,16 +30,19 @@ declare namespace rooksSame {
     interface DiffImage {
         readonly width: number;
         readonly height: number;
+        init(): Promise<void>;
+        getActualCoord(x: number, y: number): {x: number; y: number};
+        getPixel(x: number, y: number): Color;
         save(path: string): Promise<void>;
         createBuffer(extension?: 'png' | 'raw'): Promise<Buffer>;
     }
 
     interface GetDiffAreaOptions {
         strict?: boolean;
-        tolerance?: number;
+        tolerance?: number | undefined;
         pixelRatio?: number;
-        ignoreCaret?: boolean;
-        ignoreAntialiasing?: boolean;
+        ignoreCaret?: boolean | undefined;
+        ignoreAntialiasing?: boolean | undefined;
         antialiasingTolerance?: number;
         stopOnFirstFail?: boolean;
         shouldCluster?: boolean;
@@ -85,7 +88,7 @@ declare namespace rooksSame {
     function getDiffArea(reference: Input, current: Input, options?: GetDiffAreaOptions): Promise<CoordBounds | null>;
     function createDiff(options: CreateDiffOptions): Promise<void>;
     function createDiff(options: CreateDiffAsBufferOptions): Promise<Buffer>;
-    function colors(first: Color, second: Color, options?: {tolerance?: number}): boolean;
+    function colors(first: Color, second: Color, options?: {tolerance?: number | undefined}): boolean;
 }
 
 export = rooksSame;
