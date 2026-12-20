@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      published-integrity:
+        description: Optional SHA-512 SRI of the published npm release to verify
+        type: string
 
 permissions:
   contents: read
@@ -95,6 +99,8 @@ jobs:
           name: rooks-same-${{ github.sha }}
           path: dist
       - name: Install archive without the Rust toolchain
+        env:
+          PUBLISHED_INTEGRITY: ${{ inputs.published-integrity }}
         run: |
           export PATH="$(dirname "$(command -v node)"):/usr/bin:/bin"
           if command -v cargo || command -v rustc; then
@@ -103,3 +109,6 @@ jobs:
           fi
           test "$(node -p 'process.platform + "-" + process.arch')" = "$EXPECTED_PLATFORM"
           npm run test:package
+          if [ -n "$PUBLISHED_INTEGRITY" ]; then
+            npm run test:package -- --published "$PUBLISHED_INTEGRITY"
+          fi
