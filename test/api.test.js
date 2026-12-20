@@ -373,6 +373,82 @@ test('prepared handles are collectible after asynchronous comparisons finish', (
     `, path.join(__dirname, '..'), fixture('reference'), fixture('actual')]);
 });
 
+test('batch comparison preserves order, duplicates and single-call results', async () => {
+    const reference = png(17, 7);
+    const bigger = png(18, 8, () => black);
+    const dark = png(17, 7, (x, y) => x === 7 && y > 1 ? black : white);
+    const box = {left: 2, top: 1, right: 12, bottom: 5};
+    const inputs = [bigger, dark, reference, {source: dark, boundingBox: box}, dark];
+    let reads = 0;
+    const ordinary = {
+        get source() { reads++; return reference; },
+        boundingBox: {left: 0, top: 0, right: 16, bottom: 6}
+    };
+    const prepared = await rooksSame.prepareReference(ordinary);
+    reads = 0;
+    const opts = {...exact, createDiffImage: true, shouldCluster: true, highlightColor: 'red'};
+    const series = await Promise.all([
+        rooksSame.compareBatch(ordinary, inputs, {...opts, concurrency: 1}),
+        rooksSame.compareBatch(prepared, inputs, {...opts, concurrency: 4})
+    ]);
+    assert.equal(reads, 1);
+    for (const [i, input] of inputs.entries()) {
+        const {diffImage, ...expected} = await rooksSame(ordinary, input, opts);
+        for (const batch of series) {
+            const {diffImage: image, ...actual} = batch[i];
+            assert.deepEqual(actual, expected);
+            if (diffImage) assert((await image.createBuffer()).equals(await diffImage.createBuffer()));
+            else assert.equal(image, diffImage);
+        }
+    }
+    assert.deepEqual(await rooksSame.compareBatch('unused.png', []), []);
+    assert.deepEqual(await rooksSame.compareBatch(prepared, inputs, exact),
+        await Promise.all(inputs.map(input => rooksSame(ordinary, input, exact))));
+});
+
+test('long batches start only a bounded number of current inputs', async () => {
+    const base = png(128, 128);
+    const prepared = await rooksSame.prepareReference(base);
+    const started = [];
+    const queue = Array.from({length: 80}, (_, index) => {
+        const width = 129 + index;
+        const source = png(width, 10, () => black);
+        return {
+            get source() { started.push(index); return source; },
+            boundingBox: {left: 0, top: 0, right: width - 1, bottom: 9}
+        };
+    });
+    const pending = rooksSame.compareBatch(prepared, queue, {concurrency: 2, ...exact, createDiffImage: true});
+    assert.deepEqual(started, [0, 1]);
+    const results = await pending;
+    assert.equal(results.length, queue.length);
+    assert.deepEqual(results.map(result => result.diffBounds.right), queue.map((_, index) => 128 + index));
+    assert.deepEqual(started, queue.map((_, index) => index));
+});
+
+test('batch failure reports the index, stops the queue and allows another series', async () => {
+    const a = png(16, 8);
+    const b = png(16, 8, () => black);
+    const prepared = await rooksSame.prepareReference(a);
+    const box = {left: 0, top: 0, right: 15, bottom: 7};
+    let laterStarted = false;
+    const later = {get source() { laterStarted = true; return b; }, boundingBox: box};
+    await assert.rejects(rooksSame.compareBatch(prepared, [b, Buffer.from('not PNG'), later], {concurrency: 2}), error => {
+        assert.match(error.message, /index 1/);
+        assert.match(error.cause.message, /PNG/);
+        return true;
+    });
+    assert.equal(laterStarted, false);
+    const corrupt = Buffer.from(a);
+    corrupt[42] ^= 255;
+    await assert.rejects(rooksSame.compareBatch(a, [b, corrupt], {concurrency: 1}), /index 1/);
+    assert.equal((await rooksSame.compareBatch(prepared, [b], {...exact, createDiffImage: true}))[0].differentPixels, 128);
+    for (const concurrency of [0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1, '2']) {
+        await assert.rejects(rooksSame.compareBatch(a, [b], {concurrency}), /positive safe integer/);
+    }
+    await assert.rejects(rooksSame.compareBatch(a, b), /array/);
+});
+
 test('invalid inputs reject without affecting later requests', async () => {
     const a = png(2, 2);
     await assert.rejects(rooksSame(a, a, {strict: true, tolerance: 1}), TypeError);

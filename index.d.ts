@@ -60,6 +60,10 @@ declare namespace rooksSame {
         highlightColor?: string;
     }
 
+    interface CompareBatchOptions extends LooksSameOptions {
+        concurrency?: number;
+    }
+
     interface LooksSameBaseResult {
         equal: boolean;
         metaInfo: {refImg: {size: {width: number; height: number}}};
@@ -92,6 +96,15 @@ declare namespace rooksSame {
     }
 
     function prepareReference(reference: Input): Promise<PreparedReference>;
+    function compareBatch(
+        reference: Reference, currents: readonly Input[], options: CompareBatchOptions & {createDiffImage: true}
+    ): Promise<LooksSameResult<true>[]>;
+    function compareBatch(
+        reference: Reference, currents: readonly Input[], options?: CompareBatchOptions & {createDiffImage?: false}
+    ): Promise<LooksSameResult[]>;
+    function compareBatch(
+        reference: Reference, currents: readonly Input[], options: CompareBatchOptions
+    ): Promise<LooksSameResult<boolean>[]>;
     function getDiffArea(reference: Reference, current: Input, options?: GetDiffAreaOptions): Promise<CoordBounds | null>;
     function createDiff(options: CreateDiffOptions): Promise<void>;
     function createDiff(options: CreateDiffAsBufferOptions): Promise<Buffer>;

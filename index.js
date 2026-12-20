@@ -105,6 +105,33 @@ rooksSame.prepareReference = async input => {
     return reference;
 };
 
+rooksSame.compareBatch = async (reference, currents, opts) => {
+    if (!Array.isArray(currents)) throw new TypeError('Expected an array of current images');
+    const {concurrency = 4, ...compareOptions} = opts ?? {};
+    if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+        throw new TypeError('Expected concurrency to be a positive safe integer');
+    }
+    if (currents.length === 0) return [];
+
+    const inputs = currents.slice();
+    const prepared = preparedReferences.has(reference) ? reference : await rooksSame.prepareReference(reference);
+    const results = new Array(inputs.length);
+    let next = 0;
+    let failure;
+    await Promise.all(Array.from({length: Math.min(concurrency, inputs.length)}, async () => {
+        while (!failure && next < inputs.length) {
+            const index = next++;
+            try {
+                results[index] = await compare(prepared, inputs[index], compareOptions);
+            } catch (cause) {
+                failure ??= new Error(`Failed to compare current image at index ${index}`, {cause});
+            }
+        }
+    }));
+    if (failure) throw failure;
+    return results;
+};
+
 rooksSame.getDiffArea = async (reference, current, opts) => {
     const result = await compare(reference, current, {...opts, createDiffImage: false});
     return result.equal ? null : result.diffBounds;
