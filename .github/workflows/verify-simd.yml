@@ -1,0 +1,24 @@
+name: SIMD benchmark for issue 6
+on:
+  push:
+    branches: [verify-issue-6-simd]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, macos-15]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 'lts/*'
+      - run: |
+          rustup update stable --no-self-update
+          rustc --version --verbose
+          npm ci
+          npm install --prefix "$RUNNER_TEMP/rooks-baseline" --ignore-scripts --no-audit --no-fund rooks-same@0.1.0
+          node benchmark/simd.js "$RUNNER_TEMP/rooks-baseline/node_modules/rooks-same"
