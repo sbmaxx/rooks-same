@@ -1,8 +1,13 @@
 use crate::bounds::{Clusters, Rect};
 use crate::color::ColorCache;
 use crate::image::{pixel_count, Image};
+use crate::simd;
 use crate::{Comparison, Options};
 use napi::Result;
+
+#[cfg(test)]
+#[path = "../benchmark/traversal.rs"]
+mod benchmark;
 
 fn brightness(p: u32) -> f64 {
     (p & 255) as f64 * 0.29889531
@@ -117,6 +122,37 @@ impl Caret {
 }
 
 pub fn run(a: &Image, b: &Image, opts: &Options) -> Result<Comparison> {
+    if has_matching_blocks(a, b) {
+        run_inner::<true>(a, b, opts)
+    } else {
+        run_inner::<false>(a, b, opts)
+    }
+}
+
+fn row_block(row: &[u8], x: usize) -> &[u8; simd::BYTES] {
+    row[x * 4..].first_chunk().unwrap()
+}
+
+fn has_matching_blocks(a: &Image, b: &Image) -> bool {
+    let width = a.width.min(b.width);
+    if width < simd::PIXELS || !simd::supported() {
+        return false;
+    }
+    let height = a.height.min(b.height);
+    // Sample across the common rectangle so dense changes use the scalar loop.
+    (0..4)
+        .filter(|&i| {
+            let x = i * (width - simd::PIXELS) / 3;
+            let y = i * (height - 1) / 3;
+            // SIMD support and both row lengths were checked above.
+            unsafe { simd::equal_block(row_block(a.row(y), x), row_block(b.row(y), x)) }
+        })
+        .take(2)
+        .count()
+        == 2
+}
+
+fn run_inner<const SIMD: bool>(a: &Image, b: &Image, opts: &Options) -> Result<Comparison> {
     let (width, height) = (a.width.max(b.width), a.height.max(b.height));
     let (common_w, common_h) = (a.width.min(b.width), a.height.min(b.height));
     let count = pixel_count(width, height)?;
@@ -132,7 +168,29 @@ pub fn run(a: &Image, b: &Image, opts: &Options) -> Result<Comparison> {
     let mut different_pixels = 0;
 
     'rows: for y in 0..height {
-        for x in 0..width {
+        let rows = (SIMD && y < common_h && common_w >= simd::PIXELS).then(|| (a.row(y), b.row(y)));
+        let mut next_block = 0;
+        let mut columns = 0..width;
+        while let Some(x) = columns.next() {
+            if x >= next_block && x + simd::PIXELS <= common_w {
+                if let Some((a_row, b_row)) = rows {
+                    next_block = x + simd::PIXELS;
+                    let p = row_block(a_row, x);
+                    let q = row_block(b_row, x);
+                    // This path is selected only when the target supports SIMD.
+                    if unsafe { simd::equal_block(p, q) } {
+                        if opts.create_diff_image {
+                            let start = output.len();
+                            output.extend_from_slice(if opts.draw_reference { p } else { q });
+                            for alpha in output[start + 3..].iter_mut().step_by(4) {
+                                *alpha = 255;
+                            }
+                        }
+                        columns.nth(simd::PIXELS - 2);
+                        continue;
+                    }
+                }
+            }
             if x < common_w && y < common_h {
                 let p = a.rgb(x, y);
                 let q = b.rgb(x, y);

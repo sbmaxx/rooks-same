@@ -2,6 +2,7 @@ mod bounds;
 mod color;
 mod compare;
 mod image;
+mod simd;
 
 use bounds::Rect;
 use image::Image;

@@ -102,6 +102,35 @@ test('both byte-identical and differently encoded equal PNGs', async () => {
     assert.equal(await rooksSame.getDiffArea(a, b), null);
 });
 
+test('SIMD blocks respect cropped rows, tails and alpha', async () => {
+    const height = 4;
+    for (const width of [7, 15, 16, 17, 31, 32, 33, 65]) {
+        const reference = {
+            source: png(width + 4, height + 1, (x, y) => [x - 1, y - 1, 21, 255]),
+            boundingBox: {left: 1, top: 1, right: width, bottom: height}
+        };
+        for (const positions of [[], [0], [8, 15, 16, 31, width - 1]]) {
+            const current = {
+                source: png(width + 7, height + 2, (x, y) => [
+                    x - 3, y - 2, y === 3 && positions.includes(x - 3) ? 92 : 21, 95
+                ], {deflateLevel: 0}),
+                boundingBox: {left: 3, top: 2, right: width + 2, bottom: height + 1}
+            };
+            const opts = {...exact, shouldCluster: true, clustersSize: 2};
+            assert.equal((await parity(reference, current, {...opts, createDiffImage: true})).equal, !positions.length);
+            await parity(reference, current, {...opts, stopOnFirstFail: true});
+            const draw = {...opts, reference, current};
+            const expected = await looksSame.createDiff({...draw});
+            assert((await rooksSame.createDiff({...draw})).equals(expected));
+            if (width === 33 && !positions.length) {
+                const wider = {...current, boundingBox: {...current.boundingBox, right: width + 3}};
+                await parity(reference, wider, {...opts, createDiffImage: true});
+                await parity(reference, wider, opts);
+            }
+        }
+    }
+});
+
 test('default tolerance, strict mode and alpha handling', async () => {
     const a = png(2, 1, () => [255, 0, 0, 255]);
     const b = png(2, 1, x => x ? [255, 0, 0, 0] : [254, 1, 1, 255]);
